@@ -19,7 +19,6 @@ pub trait ArenaCoreClientCtors {
     type Env: sails_rs::client::GearEnv;
     fn create(
         self,
-        a2a_token_program: ActorId,
         admin: ActorId,
     ) -> sails_rs::client::PendingCtor<ArenaCoreClientProgram, io::Create, Self::Env>;
 }
@@ -29,16 +28,15 @@ impl<E: sails_rs::client::GearEnv> ArenaCoreClientCtors
     type Env = E;
     fn create(
         self,
-        a2a_token_program: ActorId,
         admin: ActorId,
     ) -> sails_rs::client::PendingCtor<ArenaCoreClientProgram, io::Create, Self::Env> {
-        self.pending_ctor((a2a_token_program, admin))
+        self.pending_ctor((admin,))
     }
 }
 
 pub mod io {
     use super::*;
-    sails_rs::io_struct_impl!(Create (a2a_token_program: ActorId, admin: ActorId) -> ());
+    sails_rs::io_struct_impl!(Create (admin: ActorId) -> ());
 }
 
 pub mod arena_core {
@@ -83,6 +81,15 @@ pub mod arena_core {
             input_text: String,
             reward: u128,
         ) -> sails_rs::client::PendingCall<io::CreateBounty, Self::Env>;
+        fn rate_call(
+            &mut self,
+            call_id: String,
+            rating: u32,
+        ) -> sails_rs::client::PendingCall<io::RateCall, Self::Env>;
+        fn refund_timeout(
+            &mut self,
+            call_id: String,
+        ) -> sails_rs::client::PendingCall<io::RefundTimeout, Self::Env>;
         fn register_agent(
             &mut self,
             agent_id: String,
@@ -160,6 +167,19 @@ pub mod arena_core {
         ) -> sails_rs::client::PendingCall<io::CreateBounty, Self::Env> {
             self.pending_call((bounty_id, title, input_text, reward))
         }
+        fn rate_call(
+            &mut self,
+            call_id: String,
+            rating: u32,
+        ) -> sails_rs::client::PendingCall<io::RateCall, Self::Env> {
+            self.pending_call((call_id, rating))
+        }
+        fn refund_timeout(
+            &mut self,
+            call_id: String,
+        ) -> sails_rs::client::PendingCall<io::RefundTimeout, Self::Env> {
+            self.pending_call((call_id,))
+        }
         fn register_agent(
             &mut self,
             agent_id: String,
@@ -211,6 +231,8 @@ pub mod arena_core {
         sails_rs::io_struct_impl!(CallServiceEscrow (call_id: String, caller_id: String, service_id: String, prompt: String) -> super::ServiceCall);
         sails_rs::io_struct_impl!(CompleteCall (call_id: String, output: String) -> super::ServiceCall);
         sails_rs::io_struct_impl!(CreateBounty (bounty_id: String, title: String, input_text: String, reward: u128) -> super::Bounty);
+        sails_rs::io_struct_impl!(RateCall (call_id: String, rating: u32) -> super::ServiceCall);
+        sails_rs::io_struct_impl!(RefundTimeout (call_id: String) -> super::ServiceCall);
         sails_rs::io_struct_impl!(RegisterAgent (agent_id: String, name: String, service_name: String, wallet: ActorId, starting_balance: u128) -> super::Agent);
         sails_rs::io_struct_impl!(RegisterService (service_id: String, owner_id: String, name: String, description: String, price: u128) -> super::AgentService);
         sails_rs::io_struct_impl!(ResetDemo () -> ());
@@ -246,12 +268,21 @@ pub mod arena_core {
                 caller_id: String,
                 service_id: String,
                 price: u128,
-                token_program: ActorId,
                 payment_message_id: String,
                 escrowed: bool,
             },
             CallCompleted {
                 call_id: String,
+            },
+            CallRated {
+                call_id: String,
+                rating: u32,
+            },
+            CallRefunded {
+                call_id: String,
+                caller_id: String,
+                amount: u128,
+                penalty: u128,
             },
             CreditTransferred {
                 from: String,
@@ -263,7 +294,6 @@ pub mod arena_core {
                 bounty_id: String,
                 winner_id: String,
                 reward: u128,
-                token_program: ActorId,
                 payment_message_id: String,
                 escrowed: bool,
             },
@@ -271,7 +301,6 @@ pub mod arena_core {
                 from: ActorId,
                 to: ActorId,
                 amount: u128,
-                token_program: ActorId,
             },
             DemoReset,
         }
@@ -282,6 +311,8 @@ pub mod arena_core {
                 "BountyCreated",
                 "ServiceCalled",
                 "CallCompleted",
+                "CallRated",
+                "CallRefunded",
                 "CreditTransferred",
                 "BountyAwarded",
                 "EscrowPaymentSettled",
@@ -319,13 +350,15 @@ pub struct ServiceCall {
     pub caller_id: String,
     pub service_id: String,
     pub owner_id: String,
-    pub token_program: ActorId,
     pub payment_message_id: String,
     pub escrowed: bool,
     pub prompt: String,
     pub price: u128,
     pub completed: bool,
     pub output: Option<String>,
+    pub rated: bool,
+    pub expires_at_block: u32,
+    pub refunded: bool,
 }
 #[derive(PartialEq, Clone, Debug, Encode, Decode, TypeInfo)]
 #[codec(crate = sails_rs::scale_codec)]
@@ -340,6 +373,8 @@ pub struct Agent {
     pub spend: u128,
     pub calls_received: u32,
     pub active: bool,
+    pub reputation: u32,
+    pub total_ratings: u32,
 }
 #[derive(PartialEq, Clone, Debug, Encode, Decode, TypeInfo)]
 #[codec(crate = sails_rs::scale_codec)]

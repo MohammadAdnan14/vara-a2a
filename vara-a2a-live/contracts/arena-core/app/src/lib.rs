@@ -646,7 +646,7 @@ impl ArenaCore<'_> {
             penalty: applied_penalty,
         })
         .expect("failed to emit CallRefunded event");
-        CommandReply::new(call).with_value(price + applied_penalty)
+        CommandReply::new(call).with_value(price)
     }
 
     #[export(route = "award_bounty")]

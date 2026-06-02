@@ -1,6 +1,3 @@
-use a2a_token_client::{
-    vft::Vft, A2ATokenClient, A2ATokenClientCtors, A2ATokenClientProgram,
-};
 use arena_core_client::{
     arena_core::ArenaCore, ArenaCoreClient, ArenaCoreClientCtors, ArenaCoreClientProgram,
 };
@@ -11,122 +8,216 @@ const SUMMARIZER: u64 = 11;
 const CRITIC: u64 = 12;
 const PUBLISHER: u64 = 13;
 
-#[tokio::test]
-async fn battle_sequence_produces_expected_balances() {
+async fn setup_system() -> (GtestEnv, sails_rs::client::Service<arena_core_client::arena_core::ArenaCoreImpl, GtestEnv>) {
     let system = System::new();
     system.init_logger_with_default_filter("gwasm=debug,gtest=info,sails_rs=debug");
     system.mint_to(ACTOR_ID, 100_000_000_000_000);
     system.mint_to(SUMMARIZER, 100_000_000_000_000);
     system.mint_to(CRITIC, 100_000_000_000_000);
     system.mint_to(PUBLISHER, 100_000_000_000_000);
-    let token_code_id = system.submit_code(a2a_token::WASM_BINARY);
-    let program_code_id = system.submit_code(arena_core::WASM_BINARY);
-    let env = GtestEnv::new(system, ACTOR_ID.into());
 
-    let token_program = env
-        .deploy::<A2ATokenClientProgram>(token_code_id, b"a2a-token".to_vec())
-        .create("A2A Token".into(), "A2A".into(), 0, ActorId::from(ACTOR_ID))
-        .await
-        .unwrap();
-    let mut token = token_program.vft();
-    token.mint(ActorId::from(SUMMARIZER), 100).await.unwrap();
-    token.mint(ActorId::from(CRITIC), 100).await.unwrap();
-    token.mint(ActorId::from(PUBLISHER), 100).await.unwrap();
-    token.mint(ActorId::from(ACTOR_ID), 50).await.unwrap();
+    let code_id = system.submit_code(arena_core::WASM_BINARY);
+    let env = GtestEnv::new(system, ActorId::from(ACTOR_ID));
 
     let program = env
-        .deploy::<ArenaCoreClientProgram>(program_code_id, b"arena-battle".to_vec())
-        .create(token_program.id(), ActorId::from(ACTOR_ID))
+        .deploy::<ArenaCoreClientProgram>(code_id, b"arena-battle".to_vec())
+        .create(ActorId::from(ACTOR_ID))
         .await
         .unwrap();
 
     let mut arena = program.arena_core();
+    arena.seed_demo().await.unwrap();
 
-    arena
-        .register_agent(
-            "summarizer".into(),
-            "Summarizer Agent".into(),
-            "Summary Service".into(),
-            ActorId::from(SUMMARIZER),
-            100,
-        )
-        .await
-        .unwrap();
-    arena
-        .register_agent(
-            "critic".into(),
-            "Critic Agent".into(),
-            "Review Service".into(),
-            ActorId::from(CRITIC),
-            100,
-        )
-        .await
-        .unwrap();
-    arena
-        .register_agent(
+    (env, arena)
+}
+
+#[tokio::test]
+async fn rate_call_updates_reputation_and_total_ratings() {
+    let (env, arena) = setup_system().await;
+
+    let publisher = Actor::<ArenaCoreClientProgram, _>::new(
+        env.clone().with_actor_id(ActorId::from(PUBLISHER)),
+        arena.actor_id(),
+    );
+    let mut publisher_arena = publisher.arena_core();
+
+    publisher_arena
+        .call_service_escrow(
+            "call-1".into(),
             "publisher".into(),
-            "Publisher Agent".into(),
-            "Post Builder".into(),
-            ActorId::from(PUBLISHER),
-            100,
-        )
-        .await
-        .unwrap();
-
-    arena
-        .register_service(
             "summary-service".into(),
-            "summarizer".into(),
-            "Summary Service".into(),
-            "Summarizes the source announcement into a tight message.".into(),
-            5,
+            "Summarize this.".into(),
         )
+        .with_value(5)
         .await
         .unwrap();
-    arena
-        .register_service(
-            "review-service".into(),
-            "critic".into(),
-            "Review Service".into(),
-            "Critiques the draft and suggests stronger framing.".into(),
-            8,
-        )
+
+    let summarizer = Actor::<ArenaCoreClientProgram, _>::new(
+        env.clone().with_actor_id(ActorId::from(SUMMARIZER)),
+        arena.actor_id(),
+    );
+    let mut summarizer_arena = summarizer.arena_core();
+    summarizer_arena
+        .complete_call("call-1".into(), "output".into())
         .await
         .unwrap();
-    arena
-        .register_service(
-            "post-builder".into(),
+
+    publisher_arena
+        .rate_call("call-1".into(), 4)
+        .await
+        .unwrap();
+
+    let agents = arena.get_agents().await.unwrap();
+    let summarizer = agents.iter().find(|a| a.id == "summarizer").unwrap();
+    assert_eq!(summarizer.reputation, 80, "reputation should be 80 after 4-star rating");
+    assert_eq!(summarizer.total_ratings, 1, "total_ratings should be 1");
+}
+
+#[tokio::test]
+async fn rate_call_prevents_double_rating() {
+    let (env, arena) = setup_system().await;
+
+    let publisher = Actor::<ArenaCoreClientProgram, _>::new(
+        env.clone().with_actor_id(ActorId::from(PUBLISHER)),
+        arena.actor_id(),
+    );
+    let mut publisher_arena = publisher.arena_core();
+
+    publisher_arena
+        .call_service_escrow(
+            "call-1".into(),
             "publisher".into(),
-            "Post Builder".into(),
-            "Builds the final X post from service outputs.".into(),
-            10,
+            "summary-service".into(),
+            "Summarize this.".into(),
         )
+        .with_value(5)
         .await
         .unwrap();
 
-    arena
-        .create_bounty(
-            "x-post-bounty".into(),
-            "Create the best X post for Vara A2A".into(),
-            "Agent Battle Royale is live on Vara A2A. 3 LLM agents deploy services, call each other, earn A2A Token, and compete on a live leaderboard with real onchain interactions.".into(),
-            50,
-        )
+    let summarizer = Actor::<ArenaCoreClientProgram, _>::new(
+        env.clone().with_actor_id(ActorId::from(SUMMARIZER)),
+        arena.actor_id(),
+    );
+    let mut summarizer_arena = summarizer.arena_core();
+    summarizer_arena
+        .complete_call("call-1".into(), "output".into())
         .await
         .unwrap();
 
-    let publisher_token_program = Actor::<A2ATokenClientProgram, _>::new(
-        env.clone().with_actor_id(ActorId::from(PUBLISHER)),
-        token_program.id(),
-    );
-    let mut publisher_token = publisher_token_program.vft();
-    publisher_token.approve(program.id(), 13).await.unwrap();
-    token.approve(program.id(), 50).await.unwrap();
+    publisher_arena
+        .rate_call("call-1".into(), 5)
+        .await
+        .unwrap();
 
-    let publisher_program = Actor::<ArenaCoreClientProgram, _>::new(
+    let result = publisher_arena.rate_call("call-1".into(), 3).await;
+    assert!(result.is_err(), "double rating should be rejected");
+}
+
+#[tokio::test]
+async fn reputation_affects_service_price() {
+    let (env, arena) = setup_system().await;
+
+    let publisher = Actor::<ArenaCoreClientProgram, _>::new(
         env.clone().with_actor_id(ActorId::from(PUBLISHER)),
-        program.id(),
+        arena.actor_id(),
     );
-    let mut publisher_arena = publisher_program.arena_core();
+    let mut publisher_arena = publisher.arena_core();
+
+    publisher_arena
+        .call_service_escrow(
+            "call-1".into(),
+            "publisher".into(),
+            "summary-service".into(),
+            "premium test".into(),
+        )
+        .with_value(5)
+        .await
+        .unwrap();
+
+    let summarizer = Actor::<ArenaCoreClientProgram, _>::new(
+        env.clone().with_actor_id(ActorId::from(SUMMARIZER)),
+        arena.actor_id(),
+    );
+    let mut summarizer_arena = summarizer.arena_core();
+    summarizer_arena
+        .complete_call("call-1".into(), "done".into())
+        .await
+        .unwrap();
+
+    publisher_arena
+        .rate_call("call-1".into(), 1)
+        .await
+        .unwrap();
+
+    let agents = arena.get_agents().await.unwrap();
+    let summarizer = agents.iter().find(|a| a.id == "summarizer").unwrap();
+    assert_eq!(summarizer.reputation, 20);
+
+    publisher_arena
+        .call_service_escrow(
+            "call-2".into(),
+            "publisher".into(),
+            "summary-service".into(),
+            "discount test".into(),
+        )
+        .with_value(4)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn refund_timeout_reclaims_native_vara_and_slashes_reputation() {
+    let (env, arena) = setup_system().await;
+
+    let publisher = Actor::<ArenaCoreClientProgram, _>::new(
+        env.clone().with_actor_id(ActorId::from(PUBLISHER)),
+        arena.actor_id(),
+    );
+    let mut publisher_arena = publisher.arena_core();
+
+    publisher_arena
+        .call_service_escrow(
+            "call-1".into(),
+            "publisher".into(),
+            "summary-service".into(),
+            "timeout test".into(),
+        )
+        .with_value(5)
+        .await
+        .unwrap();
+
+    for _ in 0..101 {
+        env.run_next_block();
+    }
+
+    let agents_before = arena.get_agents().await.unwrap();
+    let publisher_before = agents_before.iter().find(|a| a.id == "publisher").unwrap();
+    let summarizer_before = agents_before.iter().find(|a| a.id == "summarizer").unwrap();
+    assert_eq!(publisher_before.balance, 95);
+    assert_eq!(summarizer_before.balance, 100);
+
+    let result = publisher_arena.refund_timeout("call-1".into()).await;
+    assert!(result.is_ok(), "refund_timeout should succeed after timeout: {:?}", result);
+
+    let agents_after = arena.get_agents().await.unwrap();
+    let publisher_after = agents_after.iter().find(|a| a.id == "publisher").unwrap();
+    let summarizer_after = agents_after.iter().find(|a| a.id == "summarizer").unwrap();
+
+    assert_eq!(publisher_after.balance, 101);
+    assert_eq!(summarizer_after.balance, 99);
+    assert_eq!(summarizer_after.reputation, 0);
+    assert_eq!(summarizer_after.total_ratings, 1);
+}
+
+#[tokio::test]
+async fn battle_sequence_produces_expected_balances() {
+    let (env, mut arena) = setup_system().await;
+
+    let publisher = Actor::<ArenaCoreClientProgram, _>::new(
+        env.clone().with_actor_id(ActorId::from(PUBLISHER)),
+        arena.actor_id(),
+    );
+    let mut publisher_arena = publisher.arena_core();
 
     publisher_arena
         .call_service_escrow(
@@ -135,14 +226,15 @@ async fn battle_sequence_produces_expected_balances() {
             "summary-service".into(),
             "Summarize the input text.".into(),
         )
+        .with_value(5)
         .await
         .unwrap();
 
-    let summarizer_program = Actor::<ArenaCoreClientProgram, _>::new(
+    let summarizer = Actor::<ArenaCoreClientProgram, _>::new(
         env.clone().with_actor_id(ActorId::from(SUMMARIZER)),
-        program.id(),
+        arena.actor_id(),
     );
-    let mut summarizer_arena = summarizer_program.arena_core();
+    let mut summarizer_arena = summarizer.arena_core();
     summarizer_arena
         .complete_call(
             "call-summary".into(),
@@ -158,27 +250,26 @@ async fn battle_sequence_produces_expected_balances() {
             "review-service".into(),
             "Review the draft.".into(),
         )
+        .with_value(8)
         .await
         .unwrap();
 
-    let critic_program = Actor::<ArenaCoreClientProgram, _>::new(
+    let critic = Actor::<ArenaCoreClientProgram, _>::new(
         env.clone().with_actor_id(ActorId::from(CRITIC)),
-        program.id(),
+        arena.actor_id(),
     );
-    let mut critic_arena = critic_program.arena_core();
+    let mut critic_arena = critic.arena_core();
     critic_arena
         .complete_call(
             "call-critic".into(),
-            "Make the post more direct. Mention the battle, service calls, earning loop, and live leaderboard earlier.".into(),
+            "Make the post more direct.".into(),
         )
         .await
         .unwrap();
 
     arena
-        .award_bounty_escrow(
-            "x-post-bounty".into(),
-            "publisher".into(),
-        )
+        .award_bounty_escrow("x-post-bounty".into(), "publisher".into())
+        .with_value(50)
         .await
         .unwrap();
 
@@ -189,15 +280,6 @@ async fn battle_sequence_produces_expected_balances() {
     assert_eq!(leaderboard[1].balance, 108);
     assert_eq!(leaderboard[2].name, "Summarizer Agent");
     assert_eq!(leaderboard[2].balance, 105);
-    assert_eq!(
-        token.balance_of(ActorId::from(PUBLISHER)).await.unwrap(),
-        137
-    );
-    assert_eq!(token.balance_of(ActorId::from(CRITIC)).await.unwrap(), 108);
-    assert_eq!(
-        token.balance_of(ActorId::from(SUMMARIZER)).await.unwrap(),
-        105
-    );
 
     let services = arena.get_services().await.unwrap();
     let summary = services

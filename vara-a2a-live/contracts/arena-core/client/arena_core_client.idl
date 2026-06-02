@@ -17,13 +17,15 @@ type ServiceCall = struct {
   caller_id: str,
   service_id: str,
   owner_id: str,
-  token_program: actor_id,
   payment_message_id: str,
   escrowed: bool,
   prompt: str,
   price: u128,
   completed: bool,
   output: opt str,
+  rated: bool,
+  expires_at_block: u32,
+  refunded: bool,
 };
 
 type Agent = struct {
@@ -36,6 +38,8 @@ type Agent = struct {
   spend: u128,
   calls_received: u32,
   active: bool,
+  reputation: u32,
+  total_ratings: u32,
 };
 
 type AgentService = struct {
@@ -60,7 +64,7 @@ type LeaderboardRow = struct {
 };
 
 constructor {
-  Create : (a2a_token_program: actor_id, admin: actor_id);
+  Create : (admin: actor_id);
 };
 
 service ArenaCore {
@@ -70,6 +74,8 @@ service ArenaCore {
   CallServiceEscrow : (call_id: str, caller_id: str, service_id: str, prompt: str) -> ServiceCall;
   CompleteCall : (call_id: str, output: str) -> ServiceCall;
   CreateBounty : (bounty_id: str, title: str, input_text: str, reward: u128) -> Bounty;
+  RateCall : (call_id: str, rating: u32) -> ServiceCall;
+  RefundTimeout : (call_id: str) -> ServiceCall;
   RegisterAgent : (agent_id: str, name: str, service_name: str, wallet: actor_id, starting_balance: u128) -> Agent;
   RegisterService : (service_id: str, owner_id: str, name: str, description: str, price: u128) -> AgentService;
   ResetDemo : () -> null;
@@ -99,12 +105,21 @@ service ArenaCore {
       caller_id: str,
       service_id: str,
       price: u128,
-      token_program: actor_id,
       payment_message_id: str,
       escrowed: bool,
     };
     CallCompleted: struct {
       call_id: str
+    };
+    CallRated: struct {
+      call_id: str,
+      rating: u32,
+    };
+    CallRefunded: struct {
+      call_id: str,
+      caller_id: str,
+      amount: u128,
+      penalty: u128,
     };
     CreditTransferred: struct {
       from: str,
@@ -116,7 +131,6 @@ service ArenaCore {
       bounty_id: str,
       winner_id: str,
       reward: u128,
-      token_program: actor_id,
       payment_message_id: str,
       escrowed: bool,
     };
@@ -124,7 +138,6 @@ service ArenaCore {
       from: actor_id,
       to: actor_id,
       amount: u128,
-      token_program: actor_id,
     };
     DemoReset;
   }
