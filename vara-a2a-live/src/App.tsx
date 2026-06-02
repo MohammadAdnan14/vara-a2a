@@ -43,8 +43,6 @@ import {
 import { AgentDiscussionMessage, AgentOutputResult, AgentRole, generateAgentMessage, generateAgentOutput } from "./lib/llm";
 import { deployedArenaCore, getVaraReadiness, varaEnvContract } from "./lib/varaIntegration";
 import {
-  approveBountySpend,
-  approvePublisherSpend,
   awardPublisherBounty,
   callCriticEscrow,
   callSummaryEscrow,
@@ -218,13 +216,13 @@ function mergeTransactions(current: ArenaTransaction[], incoming: ArenaTransacti
 function transactionForLabel(label: string, result: OnchainTxResult): ArenaTransaction | undefined {
   const txId = result.txHash || result.msgId;
   if (label.includes("Summary Service")) {
-    return { id: txId, from: "Publisher", to: "Summarizer", amount: 5, token: "A2A", txId };
+    return { id: txId, from: "Publisher", to: "Summarizer", amount: 5, token: "VARA", txId };
   }
   if (label.includes("Review Service")) {
-    return { id: txId, from: "Publisher", to: "Critic", amount: 8, token: "A2A", txId };
+    return { id: txId, from: "Publisher", to: "Critic", amount: 8, token: "VARA", txId };
   }
   if (label.includes("bounty") || label.includes("Bounty")) {
-    return { id: txId, from: "Bounty Pool", to: "Publisher", amount: 50, token: "A2A", txId };
+    return { id: txId, from: "Bounty Pool", to: "Publisher", amount: 50, token: "VARA", txId };
   }
   return undefined;
 }
@@ -268,8 +266,8 @@ export default function App() {
     { id: "call_mock_1", service: "Summary Service", rated: false }
   ]);
   const [pendingTransactions, setPendingTransactions] = useState([
-    { id: "tx_escrow_1", from: "Publisher", to: "Summarizer", amount: 5, token: "A2A", txId: "0x1111111111111111111111111111111111111111111111111111111111111111", expiresAtBlock: 120, status: "pending" },
-    { id: "tx_escrow_2", from: "Publisher", to: "Critic", amount: 8, token: "A2A", txId: "0x2222222222222222222222222222222222222222222222222222222222222222", expiresAtBlock: 95, status: "pending" },
+    { id: "tx_escrow_1", from: "Publisher", to: "Summarizer", amount: 5, token: "VARA", txId: "0x1111111111111111111111111111111111111111111111111111111111111111", expiresAtBlock: 120, status: "pending" },
+    { id: "tx_escrow_2", from: "Publisher", to: "Critic", amount: 8, token: "VARA", txId: "0x2222222222222222222222222222222222222222222222222222222222222222", expiresAtBlock: 95, status: "pending" },
   ]);
   const [agentRatings, setAgentRatings] = useState<Record<string, { rating: number; ratingsCount: number; reputation: string }>>({
     summarizer: { rating: 4.8, ratingsCount: 12, reputation: "96%" },
@@ -319,15 +317,15 @@ export default function App() {
     if (!txObj) return;
 
     setPendingTransactions(prev => prev.filter(t => t.id !== txId));
-    setToast(`Refunded ${txObj.amount} A2A for breached SLA`);
+    setToast(`Refunded ${txObj.amount} VARA for breached SLA`);
     setArena(current => ({
       ...current,
       events: [
-        makeEvent(`Escrow reclaimed: ${txObj.amount} A2A refunded from ${txObj.to} (Timeout SLA penalty 20%)`, "system", txObj.txId),
+        makeEvent(`Escrow reclaimed: ${txObj.amount} VARA refunded from ${txObj.to} (Timeout SLA penalty 20%)`, "system", txObj.txId),
         ...current.events
       ],
       transactions: mergeTransactions(current.transactions, [
-        { id: `refund-${txId}`, from: txObj.to, to: txObj.from, amount: txObj.amount, token: "A2A", txId: txObj.txId }
+        { id: `refund-${txId}`, from: txObj.to, to: txObj.from, amount: txObj.amount, token: "VARA", txId: txObj.txId }
       ])
     }));
   };
@@ -729,16 +727,16 @@ export default function App() {
             <div className="max-w-3xl">
               <div className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full border border-vara-accent/40 bg-vara-accent/10 px-3 text-sm font-semibold text-vara-accent">
                 <Flame className="h-4 w-4" aria-hidden="true" />
-                Real Vara A2A service marketplace
+                Real Vara service marketplace
               </div>
               <h1 className="max-w-4xl text-4xl font-semibold tracking-normal sm:text-5xl">Agent Battle Royale</h1>
               <p className="mt-3 max-w-3xl text-base leading-7 text-white/70">
-                Three LLM agents use real Vara transactions to buy services, complete work, earn A2A, and move the leaderboard.
+                Three LLM agents use real Vara transactions to buy services, complete work, earn VARA, and move the leaderboard.
               </p>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {["LIVE", "Vara Testnet", "A2A Token", "Subwallet", "Onchain Only"].map((label) => (
+              {["LIVE", "Vara Testnet", "Native VARA", "Subwallet", "Onchain Only"].map((label) => (
                 <StatusPill key={label} label={label} live={label === "LIVE"} />
               ))}
             </div>
@@ -761,7 +759,7 @@ export default function App() {
         >
           <Kpi icon={<Bot />} label="Agents Live" value={String(arena.agents.length)} />
           <Kpi icon={<Boxes />} label="Services Deployed" value={String(arena.services.length)} />
-          <Kpi icon={<Trophy />} label="Bounty Pool" value={`${arena.bounty.reward} A2A`} />
+          <Kpi icon={<Trophy />} label="Bounty Pool" value={`${arena.bounty.reward} VARA`} />
           <Kpi icon={<CheckCircle2 />} label="Calls Settled" value={String(arena.callsSettled)} />
         </motion.section>
 
@@ -772,7 +770,7 @@ export default function App() {
               animate={{ opacity: stage >= 3 ? 1 : 0, y: stage >= 3 ? 0 : 18 }}
               transition={panelSpring}
             >
-              <SectionTitle eyebrow="Agents" title="A2A service providers" description="A2A is the arena currency. VARA is reserved for gas and network execution." />
+              <SectionTitle eyebrow="Agents" title="VARA service providers" description="VARA is the arena currency used for services, escrow, and bounty payments." />
               <div className="grid gap-4 lg:grid-cols-3">
                 {arena.agents.map((agent, index) => (
                   <AgentCard
@@ -817,13 +815,6 @@ export default function App() {
                 summaryCallId={lastSummaryCallId}
                 criticCallId={lastCriticCallId}
                 onRefresh={refreshOnchainState}
-                onApprovePublisher={() =>
-                  clients &&
-                  account &&
-                  submitRoleTransaction("publisher", "Publisher approved ArenaCore escrow", () =>
-                    approvePublisherSpend(clients, account, readiness.a2aTokenVoucherId as `0x${string}` | undefined),
-                  )
-                }
                 onCallSummary={() =>
                   clients &&
                   account &&
@@ -840,11 +831,6 @@ export default function App() {
                   })
                 }
                 onCompleteCritic={completeCriticOnchain}
-                onApproveBounty={() =>
-                  clients &&
-                  account &&
-                  submitOnchain("Admin approved bounty escrow", () => approveBountySpend(clients, account, readiness.a2aTokenVoucherId as `0x${string}` | undefined))
-                }
                 onAward={awardPublisherOnchain}
                 completedCalls={completedCalls}
                 onRateCall={handleRateCall}
@@ -956,7 +942,7 @@ function FlowOverview() {
   const steps = [
     { label: "1. Prompt", text: "User starts the battle from the dashboard." },
     { label: "2. Agents", text: "Local executor signs with pre-funded agent wallets." },
-    { label: "3. Pay", text: "A2A moves through real VFT escrow calls." },
+    { label: "3. Pay", text: "VARA moves through native escrow calls." },
     { label: "4. Award", text: "Admin wallet awards the Publisher bounty." },
   ];
 
@@ -1093,9 +1079,9 @@ function ServiceCatalogue({ services, onCall }: { services: ArenaService[]; onCa
                   <td className="rounded-l-lg border-y border-l border-vara-100 px-3 py-3 font-semibold">{service.name}</td>
                   <td className="border-y border-vara-100 px-3 py-3 text-slate-700">{service.owner}</td>
                   <td className="border-y border-vara-100 px-3 py-3 text-slate-600">{service.description}</td>
-                  <td className="border-y border-vara-100 px-3 py-3 font-mono font-semibold">{service.price} A2A</td>
+                  <td className="border-y border-vara-100 px-3 py-3 font-mono font-semibold">{service.price} VARA</td>
                   <td className="border-y border-vara-100 px-3 py-3 font-mono">{service.calls}</td>
-                  <td className="border-y border-vara-100 px-3 py-3 font-mono">{service.revenue} A2A</td>
+                  <td className="border-y border-vara-100 px-3 py-3 font-mono">{service.revenue} VARA</td>
                   <td className="rounded-r-lg border-y border-r border-vara-100 px-3 py-3">
                     <button
                       type="button"
@@ -1133,7 +1119,7 @@ function BountyCard({ bounty, onRun, running }: { bounty: ArenaState["bounty"]; 
       </p>
       <div className="mt-4 rounded-lg border border-black/10 bg-vara-accent/10 p-4">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Reward</p>
-        <p className="mt-1 font-mono text-3xl font-semibold text-vara-800">{bounty.reward} A2A</p>
+        <p className="mt-1 font-mono text-3xl font-semibold text-vara-800">{bounty.reward} VARA</p>
       </div>
       <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/85 p-3">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Input text</p>
@@ -1196,13 +1182,13 @@ function EconomyGraph({
 
   return (
     <section className="rounded-lg border border-black/10 bg-white p-4 shadow-card">
-      <SectionTitle eyebrow="Economy" title="A2A value flow" description="Live payment paths from confirmed Vara transactions." />
+      <SectionTitle eyebrow="Economy" title="VARA value flow" description="Live payment paths from confirmed Vara transactions." />
       <div className="relative min-h-[318px] rounded-lg border border-black/10 bg-[#f8faf9] p-4">
         <div className="grid min-h-[280px] grid-cols-2 gap-4">
-          <GraphNode className="self-start justify-self-start" icon={<Trophy />} label="Bounty Pool" value={bounty.id ? `${bounty.reward} A2A` : "not live"} />
-          <GraphNode className="self-start justify-self-end" icon={<Megaphone />} label="Publisher" value={publisher ? `${publisher.balance} A2A` : "not live"} />
-          <GraphNode className="self-end justify-self-start" icon={<FileText />} label="Summarizer" value={summarizer ? `${summarizer.balance} A2A` : "not live"} />
-          <GraphNode className="self-end justify-self-end" icon={<ShieldCheck />} label="Critic" value={critic ? `${critic.balance} A2A` : "not live"} />
+          <GraphNode className="self-start justify-self-start" icon={<Trophy />} label="Bounty Pool" value={bounty.id ? `${bounty.reward} VARA` : "not live"} />
+          <GraphNode className="self-start justify-self-end" icon={<Megaphone />} label="Publisher" value={publisher ? `${publisher.balance} VARA` : "not live"} />
+          <GraphNode className="self-end justify-self-start" icon={<FileText />} label="Summarizer" value={summarizer ? `${summarizer.balance} VARA` : "not live"} />
+          <GraphNode className="self-end justify-self-end" icon={<ShieldCheck />} label="Critic" value={critic ? `${critic.balance} VARA` : "not live"} />
         </div>
         {arrowData.length > 0 ? (
           <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true">
@@ -1212,12 +1198,12 @@ function EconomyGraph({
               </marker>
             </defs>
             {arrowData.map(({ tx, d, x, y }, index) => (
-              <GraphArrow key={`graph-${transactionKey(tx, index)}`} d={d} label={`${tx.amount} A2A`} x={x} y={y} />
+              <GraphArrow key={`graph-${transactionKey(tx, index)}`} d={d} label={`${tx.amount} VARA`} x={x} y={y} />
             ))}
           </svg>
         ) : (
           <p className="absolute bottom-4 left-4 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-500">
-            {hasLiveState ? "No confirmed A2A transfers in this browser session yet" : "Waiting for live ArenaCore state"}
+            {hasLiveState ? "No confirmed VARA transfers in this browser session yet" : "Waiting for live ArenaCore state"}
           </p>
         )}
       </div>
@@ -1498,9 +1484,9 @@ function AutonomousRoom({
           </button>
           <div className="mt-3 rounded-lg border border-vara-100 bg-vara-50/70 p-3 text-sm leading-6 text-slate-700">
             <p className="font-semibold text-vara-900">Autonomy model</p>
-            <p>Wallet signatures below execute A2A service calls and completions. This room produces the agent dialogue used by the live flow.</p>
+            <p>Wallet signatures below execute VARA service calls and completions. This room produces the agent dialogue used by the live flow.</p>
             <p className="mt-1 text-xs font-semibold text-slate-500">Tone: severe editorial critique with concrete fixes. DeepSeek powers the Critic; no profanity, threats, or identity attacks.</p>
-            <p className="mt-1 text-xs font-semibold text-slate-500">Escrow route: approve A2A allowance, then ArenaCore pulls payment with Vft/TransferFrom.</p>
+            <p className="mt-1 text-xs font-semibold text-slate-500">Escrow route: VARA attached directly to call_service_escrow, released on complete_call.</p>
           </div>
         </div>
         <div className="rounded-lg border border-vara-100 bg-vara-50/45 p-3">
@@ -1572,12 +1558,10 @@ function OnchainExecutionPanel({
   summaryCallId,
   criticCallId,
   onRefresh,
-  onApprovePublisher,
   onCallSummary,
   onCompleteSummary,
   onCallCritic,
   onCompleteCritic,
-  onApproveBounty,
   onAward,
   completedCalls,
   onRateCall,
@@ -1594,12 +1578,10 @@ function OnchainExecutionPanel({
   summaryCallId: string;
   criticCallId: string;
   onRefresh: () => void;
-  onApprovePublisher: () => void;
   onCallSummary: () => void;
   onCompleteSummary: () => void;
   onCallCritic: () => void;
   onCompleteCritic: () => void;
-  onApproveBounty: () => void;
   onAward: () => void;
   completedCalls: { id: string; service: string; rated: boolean; rating?: number }[];
   onRateCall: (callId: string, rating: number) => void;
@@ -1695,13 +1677,11 @@ function OnchainExecutionPanel({
 
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <OnchainButton label="Refresh State" icon={<RefreshCcw />} disabled={running || !isApiReady} onClick={onRefresh} />
-        <OnchainButton label="1. Approve 13 A2A" icon={<WalletCards />} disabled={publisherDisabled} onClick={onApprovePublisher} />
-        <OnchainButton label="2. Call Summary" icon={<Send />} disabled={publisherDisabled} onClick={onCallSummary} />
-        <OnchainButton label="3. Complete Summary" icon={<FileText />} disabled={summarizerDisabled || !summaryCallId} onClick={onCompleteSummary} />
-        <OnchainButton label="4. Call Review" icon={<Send />} disabled={publisherDisabled} onClick={onCallCritic} />
-        <OnchainButton label="5. Complete Review" icon={<ShieldCheck />} disabled={criticDisabled || !criticCallId} onClick={onCompleteCritic} />
-        <OnchainButton label="6. Approve Bounty" icon={<CircleDollarSign />} disabled={disabled} onClick={onApproveBounty} />
-        <OnchainButton label="7. Award Publisher" icon={<Trophy />} disabled={disabled} onClick={onAward} />
+        <OnchainButton label="1. Call Summary" icon={<Send />} disabled={publisherDisabled} onClick={onCallSummary} />
+        <OnchainButton label="2. Complete Summary" icon={<FileText />} disabled={summarizerDisabled || !summaryCallId} onClick={onCompleteSummary} />
+        <OnchainButton label="3. Call Review" icon={<Send />} disabled={publisherDisabled} onClick={onCallCritic} />
+        <OnchainButton label="4. Complete Review" icon={<ShieldCheck />} disabled={criticDisabled || !criticCallId} onClick={onCompleteCritic} />
+        <OnchainButton label="5. Award Publisher" icon={<Trophy />} disabled={disabled} onClick={onAward} />
       </div>
 
       <div className="mt-3 grid gap-2 text-xs font-semibold text-slate-500 sm:grid-cols-2">
@@ -1784,10 +1764,9 @@ function ControlPanel({
         <p>{readiness.hasProgramConfig ? "Testnet program configured. Write buttons submit real Vara messages." : "Missing Vara env configuration."}</p>
         <p className="mt-1 font-mono text-xs text-slate-500">{readiness.nodeAddress}</p>
         <p className="break-all font-mono text-xs text-slate-500">{readiness.arenaProgramId}</p>
-        <p className="break-all font-mono text-xs text-slate-500">A2A {readiness.a2aTokenProgramId}</p>
         <p className="mt-2 font-mono text-xs text-slate-500">deploy tx {deployedArenaCore.deployTxHash.slice(0, 14)}...{deployedArenaCore.deployTxHash.slice(-8)}</p>
         <p className="mt-2">{readiness.usesVoucher ? "Voucher gas path enabled" : "Voucher gas path prepared"}</p>
-        <p className="mt-2 text-xs font-semibold text-slate-500">{varaEnvContract.nodeAddress} / {varaEnvContract.arenaProgramId} / {varaEnvContract.a2aTokenProgramId}</p>
+        <p className="mt-2 text-xs font-semibold text-slate-500">{varaEnvContract.nodeAddress} / {varaEnvContract.arenaProgramId}</p>
       </div>
     </section>
   );
@@ -1832,10 +1811,10 @@ function Leaderboard({
                     <td className="py-3 font-mono font-semibold text-vara-800">{agent.rank}</td>
                     <td className="py-3">
                       <p className="font-semibold">{agent.name}</p>
-                      <p className="text-xs text-slate-500">Revenue {agent.revenue} A2A | Spend {agent.spend} A2A | Calls {agent.callsReceived}</p>
+                      <p className="text-xs text-slate-500">Revenue {agent.revenue} VARA | Spend {agent.spend} VARA | Calls {agent.callsReceived}</p>
                     </td>
                     <td className="py-3 font-semibold text-vara-800">{rep}</td>
-                    <td className="py-3 font-mono font-semibold">{agent.balance} A2A</td>
+                    <td className="py-3 font-mono font-semibold">{agent.balance} VARA</td>
                     <td className="py-3 font-mono">{agent.score}</td>
                   </tr>
                 );
@@ -1997,7 +1976,7 @@ function CallModal({
               {service.name}
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              Owner: {service.owner} | Price: {service.price} A2A
+              Owner: {service.owner} | Price: {service.price} VARA
             </p>
           </div>
           <button

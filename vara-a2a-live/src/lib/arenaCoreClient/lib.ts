@@ -20,13 +20,15 @@ export interface ServiceCall {
   caller_id: string;
   service_id: string;
   owner_id: string;
-  token_program: ActorId;
   payment_message_id: string;
   escrowed: boolean;
   prompt: string;
   price: number | string | bigint;
   completed: boolean;
   output: string | null;
+  rated: boolean;
+  expires_at_block: number;
+  refunded: boolean;
 }
 
 export interface Agent {
@@ -39,6 +41,8 @@ export interface Agent {
   spend: number | string | bigint;
   calls_received: number;
   active: boolean;
+  reputation: number;
+  total_ratings: number;
 }
 
 export interface AgentService {
@@ -71,8 +75,8 @@ export class ArenaCore {
     const types: Record<string, any> = {
       Bounty: {"id":"String","title":"String","input_text":"String","reward":"u128","status":"BountyStatus","winner_id":"Option<String>"},
       BountyStatus: {"_enum":["Open","Awarded"]},
-      ServiceCall: {"id":"String","caller_id":"String","service_id":"String","owner_id":"String","token_program":"[u8;32]","payment_message_id":"String","escrowed":"bool","prompt":"String","price":"u128","completed":"bool","output":"Option<String>"},
-      Agent: {"id":"String","name":"String","service_name":"String","wallet":"[u8;32]","balance":"u128","revenue":"u128","spend":"u128","calls_received":"u32","active":"bool"},
+      ServiceCall: {"id":"String","caller_id":"String","service_id":"String","owner_id":"String","payment_message_id":"String","escrowed":"bool","prompt":"String","price":"u128","completed":"bool","output":"Option<String>","rated":"bool","expires_at_block":"u32","refunded":"bool"},
+      Agent: {"id":"String","name":"String","service_name":"String","wallet":"[u8;32]","balance":"u128","revenue":"u128","spend":"u128","calls_received":"u32","active":"bool","reputation":"u32","total_ratings":"u32"},
       AgentService: {"id":"String","owner_id":"String","name":"String","description":"String","price":"u128","calls":"u32","revenue":"u128"},
       LeaderboardRow: {"rank":"u32","agent_id":"String","name":"String","balance":"u128","revenue":"u128","spend":"u128","calls_received":"u32","score":"u128"},
     }
@@ -92,15 +96,15 @@ export class ArenaCore {
     return this._program.id;
   }
 
-  createCtorFromCode(code: Uint8Array | Buffer | HexString, a2a_token_program: ActorId, admin: ActorId): TransactionBuilder<null> {
+  createCtorFromCode(code: Uint8Array | Buffer | HexString, admin: ActorId): TransactionBuilder<null> {
     const builder = new TransactionBuilder<null>(
       this.api,
       this.registry,
       'upload_program',
       null,
       'Create',
-      [a2a_token_program, admin],
-      '([u8;32], [u8;32])',
+      [admin],
+      '[u8;32]',
       'String',
       code,
       async (programId) =>  {
@@ -110,15 +114,15 @@ export class ArenaCore {
     return builder;
   }
 
-  createCtorFromCodeId(codeId: `0x${string}`, a2a_token_program: ActorId, admin: ActorId) {
+  createCtorFromCodeId(codeId: `0x${string}`, admin: ActorId) {
     const builder = new TransactionBuilder<null>(
       this.api,
       this.registry,
       'create_program',
       null,
       'Create',
-      [a2a_token_program, admin],
-      '([u8;32], [u8;32])',
+      [admin],
+      '[u8;32]',
       'String',
       codeId,
       async (programId) =>  {
@@ -202,6 +206,36 @@ export class ArenaCoreService {
       'CompleteCall',
       [call_id, output],
       '(String, String)',
+      'ServiceCall',
+      this._program.programId,
+    );
+  }
+
+  public rateCall(call_id: string, rating: number | string | bigint): TransactionBuilder<ServiceCall> {
+    if (!this._program.programId) throw new Error('Program ID is not set');
+    return new TransactionBuilder<ServiceCall>(
+      this._program.api,
+      this._program.registry,
+      'send_message',
+      'ArenaCore',
+      'RateCall',
+      [call_id, rating],
+      '(String, u32)',
+      'ServiceCall',
+      this._program.programId,
+    );
+  }
+
+  public refundTimeout(call_id: string): TransactionBuilder<ServiceCall> {
+    if (!this._program.programId) throw new Error('Program ID is not set');
+    return new TransactionBuilder<ServiceCall>(
+      this._program.api,
+      this._program.registry,
+      'send_message',
+      'ArenaCore',
+      'RefundTimeout',
+      [call_id],
+      '(String)',
       'ServiceCall',
       this._program.programId,
     );
@@ -386,7 +420,7 @@ export class ArenaCoreService {
     });
   }
 
-  public subscribeToServiceCalledEvent(callback: (data: { call_id: string; caller_id: string; service_id: string; price: number | string | bigint; token_program: ActorId; payment_message_id: string; escrowed: boolean }) => void | Promise<void>): Promise<() => void> {
+  public subscribeToServiceCalledEvent(callback: (data: { call_id: string; caller_id: string; service_id: string; price: number | string | bigint; payment_message_id: string; escrowed: boolean }) => void | Promise<void>): Promise<() => void> {
     return this._program.api.gearEvents.subscribeToGearEvent('UserMessageSent', ({ data: { message } }) => {;
       if (!message.source.eq(this._program.programId) || !message.destination.eq(ZERO_ADDRESS)) {
         return;
@@ -394,7 +428,7 @@ export class ArenaCoreService {
 
       const payload = message.payload.toHex();
       if (getServiceNamePrefix(payload) === 'ArenaCore' && getFnNamePrefix(payload) === 'ServiceCalled') {
-        callback(this._program.registry.createType('(String, String, {"call_id":"String","caller_id":"String","service_id":"String","price":"u128","token_program":"[u8;32]","payment_message_id":"String","escrowed":"bool"})', message.payload)[2].toJSON() as unknown as { call_id: string; caller_id: string; service_id: string; price: number | string | bigint; token_program: ActorId; payment_message_id: string; escrowed: boolean });
+        callback(this._program.registry.createType('(String, String, {"call_id":"String","caller_id":"String","service_id":"String","price":"u128","payment_message_id":"String","escrowed":"bool"})', message.payload)[2].toJSON() as unknown as { call_id: string; caller_id: string; service_id: string; price: number | string | bigint; payment_message_id: string; escrowed: boolean });
       }
     });
   }
@@ -425,7 +459,7 @@ export class ArenaCoreService {
     });
   }
 
-  public subscribeToBountyAwardedEvent(callback: (data: { bounty_id: string; winner_id: string; reward: number | string | bigint; token_program: ActorId; payment_message_id: string; escrowed: boolean }) => void | Promise<void>): Promise<() => void> {
+  public subscribeToBountyAwardedEvent(callback: (data: { bounty_id: string; winner_id: string; reward: number | string | bigint; payment_message_id: string; escrowed: boolean }) => void | Promise<void>): Promise<() => void> {
     return this._program.api.gearEvents.subscribeToGearEvent('UserMessageSent', ({ data: { message } }) => {;
       if (!message.source.eq(this._program.programId) || !message.destination.eq(ZERO_ADDRESS)) {
         return;
@@ -433,12 +467,12 @@ export class ArenaCoreService {
 
       const payload = message.payload.toHex();
       if (getServiceNamePrefix(payload) === 'ArenaCore' && getFnNamePrefix(payload) === 'BountyAwarded') {
-        callback(this._program.registry.createType('(String, String, {"bounty_id":"String","winner_id":"String","reward":"u128","token_program":"[u8;32]","payment_message_id":"String","escrowed":"bool"})', message.payload)[2].toJSON() as unknown as { bounty_id: string; winner_id: string; reward: number | string | bigint; token_program: ActorId; payment_message_id: string; escrowed: boolean });
+        callback(this._program.registry.createType('(String, String, {"bounty_id":"String","winner_id":"String","reward":"u128","payment_message_id":"String","escrowed":"bool"})', message.payload)[2].toJSON() as unknown as { bounty_id: string; winner_id: string; reward: number | string | bigint; payment_message_id: string; escrowed: boolean });
       }
     });
   }
 
-  public subscribeToEscrowPaymentSettledEvent(callback: (data: { from: ActorId; to: ActorId; amount: number | string | bigint; token_program: ActorId }) => void | Promise<void>): Promise<() => void> {
+  public subscribeToEscrowPaymentSettledEvent(callback: (data: { from: ActorId; to: ActorId; amount: number | string | bigint }) => void | Promise<void>): Promise<() => void> {
     return this._program.api.gearEvents.subscribeToGearEvent('UserMessageSent', ({ data: { message } }) => {;
       if (!message.source.eq(this._program.programId) || !message.destination.eq(ZERO_ADDRESS)) {
         return;
@@ -446,7 +480,33 @@ export class ArenaCoreService {
 
       const payload = message.payload.toHex();
       if (getServiceNamePrefix(payload) === 'ArenaCore' && getFnNamePrefix(payload) === 'EscrowPaymentSettled') {
-        callback(this._program.registry.createType('(String, String, {"from":"[u8;32]","to":"[u8;32]","amount":"u128","token_program":"[u8;32]"})', message.payload)[2].toJSON() as unknown as { from: ActorId; to: ActorId; amount: number | string | bigint; token_program: ActorId });
+        callback(this._program.registry.createType('(String, String, {"from":"[u8;32]","to":"[u8;32]","amount":"u128"})', message.payload)[2].toJSON() as unknown as { from: ActorId; to: ActorId; amount: number | string | bigint });
+      }
+    });
+  }
+
+  public subscribeToCallRatedEvent(callback: (data: { call_id: string; rating: number | string | bigint }) => void | Promise<void>): Promise<() => void> {
+    return this._program.api.gearEvents.subscribeToGearEvent('UserMessageSent', ({ data: { message } }) => {;
+      if (!message.source.eq(this._program.programId) || !message.destination.eq(ZERO_ADDRESS)) {
+        return;
+      }
+
+      const payload = message.payload.toHex();
+      if (getServiceNamePrefix(payload) === 'ArenaCore' && getFnNamePrefix(payload) === 'CallRated') {
+        callback(this._program.registry.createType('(String, String, {"call_id":"String","rating":"u32"})', message.payload)[2].toJSON() as unknown as { call_id: string; rating: number | string | bigint });
+      }
+    });
+  }
+
+  public subscribeToCallRefundedEvent(callback: (data: { call_id: string; caller_id: string; amount: number | string | bigint; penalty: number | string | bigint }) => void | Promise<void>): Promise<() => void> {
+    return this._program.api.gearEvents.subscribeToGearEvent('UserMessageSent', ({ data: { message } }) => {;
+      if (!message.source.eq(this._program.programId) || !message.destination.eq(ZERO_ADDRESS)) {
+        return;
+      }
+
+      const payload = message.payload.toHex();
+      if (getServiceNamePrefix(payload) === 'ArenaCore' && getFnNamePrefix(payload) === 'CallRefunded') {
+        callback(this._program.registry.createType('(String, String, {"call_id":"String","caller_id":"String","amount":"u128","penalty":"u128"})', message.payload)[2].toJSON() as unknown as { call_id: string; caller_id: string; amount: number | string | bigint; penalty: number | string | bigint });
       }
     });
   }

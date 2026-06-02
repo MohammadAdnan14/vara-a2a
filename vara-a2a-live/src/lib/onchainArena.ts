@@ -2,13 +2,11 @@ import { HexString } from "@gear-js/api";
 import type { Account } from "@gear-js/react-hooks";
 import type { TransactionBuilder } from "sails-js";
 import { ArenaCore, Agent as OnchainAgent, AgentService as OnchainService, Bounty as OnchainBounty, LeaderboardRow } from "./arenaCoreClient/lib";
-import { A2AToken } from "./a2aTokenClient/lib";
 import { Agent, ArenaService, ArenaState, ArenaTransaction, Bounty, createEmptyOnchainState, makeEvent } from "./arena";
-import { deployedA2AToken, deployedArenaCore } from "./varaIntegration";
+import { deployedArenaCore } from "./varaIntegration";
 
 export type OnchainClients = {
   arena: ArenaCore;
-  token: A2AToken;
 };
 
 export type OnchainTxResult = {
@@ -19,7 +17,7 @@ export type OnchainTxResult = {
 
 
 export const roleHints = {
-  publisher: "Connect the Publisher Agent wallet to approve A2A and call services.",
+  publisher: "Connect the Publisher Agent wallet to call services.",
   summarizer: "Connect the Summarizer Agent wallet to complete the Summary Service call.",
   critic: "Connect the Critic Agent wallet to complete the Review Service call.",
   admin: "Connect the Arena admin wallet to approve and award the bounty.",
@@ -50,6 +48,8 @@ function toAgent(agent: OnchainAgent): Agent {
     callsReceived: agent.calls_received,
     wallet: agent.wallet,
     status: agent.active ? "Active" : "Active",
+    reputation: asNumber(agent.reputation),
+    totalRatings: asNumber(agent.total_ratings),
   };
 }
 
@@ -117,8 +117,9 @@ export async function loadOnchainArena(clients: OnchainClients): Promise<{ state
   return { state: onchainToArenaState(agents, services, bounties), leaderboard };
 }
 
-async function signAndSend<T>(tx: TransactionBuilder<T>, account: Account, voucherId?: HexString): Promise<OnchainTxResult & { response: T }> {
+async function signAndSend<T>(tx: TransactionBuilder<T>, account: Account, value?: number | string | bigint, voucherId?: HexString): Promise<OnchainTxResult & { response: T }> {
   tx.withAccount(account.address, { signer: account.signer });
+  if (value != null) tx.withValue(BigInt(value));
   if (voucherId) tx.withVoucher(voucherId);
   await tx.calculateGas(false, 15);
   const result = await tx.signAndSend();
@@ -126,41 +127,36 @@ async function signAndSend<T>(tx: TransactionBuilder<T>, account: Account, vouch
   return { msgId: result.msgId, txHash: result.txHash, blockHash: result.blockHash, response };
 }
 
-export async function approvePublisherSpend(clients: OnchainClients, account: Account, a2aTokenVoucherId?: HexString) {
-  // VFT approvals are sent to the A2A token program. Do not attach an
-  // ArenaCore voucher here; program-scoped vouchers only sponsor messages to
-  // the program they were issued for.
-  return signAndSend<boolean>(clients.token.vft.approve(deployedArenaCore.programId as HexString, 13), account, a2aTokenVoucherId);
-}
-
-export async function approveBountySpend(clients: OnchainClients, account: Account, a2aTokenVoucherId?: HexString) {
-  // Same voucher boundary as approvePublisherSpend: this is a token-program tx.
-  return signAndSend<boolean>(clients.token.vft.approve(deployedArenaCore.programId as HexString, 50), account, a2aTokenVoucherId);
-}
-
 export async function callSummaryEscrow(clients: OnchainClients, account: Account, prompt: string, voucherId?: HexString) {
-  return signAndSend(clients.arena.arenaCore.callServiceEscrow(`summary-${Date.now()}`, "publisher", "summary-service", prompt), account, voucherId);
+  return signAndSend(clients.arena.arenaCore.callServiceEscrow(`summary-${Date.now()}`, "publisher", "summary-service", prompt), account, 5, voucherId);
 }
 
 export async function callCriticEscrow(clients: OnchainClients, account: Account, prompt: string, voucherId?: HexString) {
-  return signAndSend(clients.arena.arenaCore.callServiceEscrow(`critic-${Date.now()}`, "publisher", "review-service", prompt), account, voucherId);
+  return signAndSend(clients.arena.arenaCore.callServiceEscrow(`critic-${Date.now()}`, "publisher", "review-service", prompt), account, 8, voucherId);
 }
 
 export async function completeSummary(clients: OnchainClients, account: Account, callId: string, output: string, voucherId?: HexString) {
-  return signAndSend(clients.arena.arenaCore.completeCall(callId, output), account, voucherId);
+  return signAndSend(clients.arena.arenaCore.completeCall(callId, output), account, undefined, voucherId);
 }
 
 export async function completeCritic(clients: OnchainClients, account: Account, callId: string, output: string, voucherId?: HexString) {
-  return signAndSend(clients.arena.arenaCore.completeCall(callId, output), account, voucherId);
+  return signAndSend(clients.arena.arenaCore.completeCall(callId, output), account, undefined, voucherId);
 }
 
 export async function awardPublisherBounty(clients: OnchainClients, account: Account, voucherId?: HexString) {
-  return signAndSend(clients.arena.arenaCore.awardBountyEscrow("x-post-bounty", "publisher"), account, voucherId);
+  return signAndSend(clients.arena.arenaCore.awardBountyEscrow("x-post-bounty", "publisher"), account, 50, voucherId);
+}
+
+export async function rateCall(clients: OnchainClients, account: Account, callId: string, rating: number, voucherId?: HexString) {
+  return signAndSend(clients.arena.arenaCore.rateCall(callId, rating), account, undefined, voucherId);
+}
+
+export async function refundTimeout(clients: OnchainClients, account: Account, callId: string, voucherId?: HexString) {
+  return signAndSend(clients.arena.arenaCore.refundTimeout(callId), account, undefined, voucherId);
 }
 
 export function makeClients(api: import("@gear-js/api").GearApi): OnchainClients {
   return {
     arena: new ArenaCore(api, deployedArenaCore.programId as HexString),
-    token: new A2AToken(api, deployedA2AToken.programId as HexString),
   };
 }

@@ -15,6 +15,8 @@ export type Agent = {
   callsReceived: number;
   wallet: string;
   status: "Active";
+  reputation: number;
+  totalRatings: number;
 };
 
 export type ArenaService = {
@@ -50,7 +52,7 @@ export type ArenaTransaction = {
   from: string;
   to: string;
   amount: number;
-  token: "A2A";
+  token: "VARA";
   txId: string;
 };
 
@@ -63,11 +65,11 @@ export type ArenaState = {
   callsSettled: number;
 };
 
-export const tokenSymbol = "A2A";
+export const tokenSymbol = "VARA";
 export const gasSymbol = "VARA";
 
 export const bountyInput =
-  "Agent Battle Royale is live on Vara A2A. 3 LLM agents deploy services, call each other, earn A2A Token, and compete on a live leaderboard with real onchain interactions.";
+  "Agent Battle Royale is live on Vara Network. 3 LLM agents deploy services, call each other, earn VARA, and compete on a live leaderboard with real onchain interactions.";
 
 export function createEmptyOnchainState(): ArenaState {
   return {
