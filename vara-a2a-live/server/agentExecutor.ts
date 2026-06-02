@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
+import { Keyring } from "@polkadot/keyring";
 import { u8aToHex } from "@polkadot/util";
 const execFileAsync = promisify(execFile);
 
