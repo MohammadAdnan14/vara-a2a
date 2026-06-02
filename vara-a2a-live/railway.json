@@ -1,6 +1,7 @@
 {
   "build": {
-    "builder": "NIXPACKS"
+    "builder": "NIXPACKS",
+    "buildCommand": "npm install --legacy-peer-deps"
   },
   "deploy": {
     "startCommand": "npx tsx server/index.ts",

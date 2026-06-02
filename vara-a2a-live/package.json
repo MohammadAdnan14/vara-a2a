@@ -18,6 +18,7 @@
     "@polkadot/extension-dapp": "^0.63.1",
     "@polkadot/keyring": "^14.0.3",
     "@polkadot/react-identicon": "^3.16.7",
+    "vara-wallet": "^0.20.1",
     "@tanstack/react-query": "^5.100.11",
     "@vitejs/plugin-react": "latest",
     "framer-motion": "latest",

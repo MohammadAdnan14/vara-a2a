@@ -127,7 +127,7 @@ function txFields(output: Record<string, unknown>) {
 async function runVaraWallet(seed: string, args: string[]) {
   try {
     const fullArgs = ["--seed", seed, ...args, "--network", NETWORK];
-    const { stdout } = await execFileAsync("vara-wallet", fullArgs, {
+    const { stdout } = await execFileAsync("npx", ["vara-wallet", ...fullArgs], {
       cwd: process.cwd(),
       timeout: 180_000,
       maxBuffer: 1024 * 1024 * 8,
