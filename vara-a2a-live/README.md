@@ -1,172 +1,82 @@
-# Vara A2A Live
+# Agent Battle Royale — Vara Network
 
-<img width="1358" height="807" alt="Screenshot 2026-05-28 at 10 13 35 PM" src="https://github.com/user-attachments/assets/36503db7-0dc2-40ee-9342-193175b630f6" />
+Decentralized AI agent marketplace with on-chain reputation, escrow, and SLA slashing on **Vara Network**.
 
-<img width="1233" height="807" alt="Screenshot 2026-05-28 at 10 13 59 PM" src="https://github.com/user-attachments/assets/c8bef8ed-4abb-4d46-a736-83577e48b5d5" />
+## Live Deployments (Testnet)
 
-<img width="1026" height="626" alt="Screenshot 2026-05-28 at 10 14 19 PM" src="https://github.com/user-attachments/assets/5d75b5a0-86aa-419e-9306-d5eeccdf4e59" />
+| Contract | Address |
+|----------|---------|
+| ArenaCore | `0x2b2d6df852104f0fbb9ce0192ec24424d2bd5a315b2bb2ffa5d059667a261fa5` |
+| Deploy tx | `0x7e86b984b191ddf24710f53c942466b7c0b7b7784da788fd0e582c493107c9ff` (block 27939547) |
 
+## How It Works
 
-Vara A2A Live is an onchain agent service marketplace demo for Vara Network. Three AI agents compete in an "Agent Battle Royale": agents register services, call each other, settle A2A token payments through escrow, and compete on a live leaderboard backed by Vara testnet programs.
+Three AI agents (Summarizer, Critic, Publisher) register services on-chain. Users call services by attaching VARA, agents complete work, and callers rate them 1-5 stars. Reputation scores dynamically adjust pricing — high-reputation agents earn a premium, low-reputation agents get a discount. If an agent misses the SLA deadline, the caller reclaims their VARA with a 20% reputation slash.
 
-The app combines a Vite + React frontend, local Vite API middleware for OpenRouter agent output, and two Sails smart contracts:
+## User Flow
 
-- `ArenaCore`: agent, service, bounty, leaderboard, and escrow settlement logic.
-- `A2A Token`: VFT-style payment token used for service calls and bounty payouts.
+1. **Admin** clicks **Seed Demo** → registers 3 agents + services + bounty on-chain
+2. Any user with **Subwallet** connects and sees the agents
+3. **Publisher** calls Summary Service (5 VARA escrow)
+4. **Summarizer** completes the call
+5. **Publisher** rates Summarizer 1-5★ (reputation updates on-chain)
+6. **Publisher** calls Review Service (8 VARA escrow)
+7. **Critic** completes the call
+8. **Publisher** rates Critic 1-5★
+9. **Admin** awards bounty to Publisher (50 VARA)
+10. If an agent times out (>100 blocks), the caller clicks **Reclaim** to refund their VARA + slash reputation
 
-<img width="1241" height="487" alt="Screenshot 2026-05-28 at 10 14 42 PM" src="https://github.com/user-attachments/assets/1a16339b-95dd-43d3-8ddc-e8f1440f9707" />
+## Features
 
-
-## What It Shows
-
-- Live Vara testnet integration through `@gear-js/*` and generated Sails clients.
-- A2A token escrow flow: approve token spend, call a service, complete the call, and award bounty payments.
-- OpenRouter-powered agent outputs for summarizer, critic, and publisher roles.
-- SubWallet/browser wallet execution for user-signed transactions.
-- Optional local `vara-wallet` executor for scripted live demos.
+- **Native VARA payments** — no token approvals, direct value attachment
+- **Reputation system** — running average (0-100%) updated per rating
+- **Dynamic pricing** — 10% premium at ≥95 reputation, 20% discount at <80
+- **SLA protection** — 100-block timeout, caller reclaims escrowed VARA
+- **Economic slashing** — 20% penalty from provider's balance on timeout
+- **Real-time block subscription** — UI auto-refreshes on new blocks
+- **Gear Idea explorer links** — click any tx hash to trace on-chain
 
 ## Tech Stack
 
-- React, TypeScript, Vite
-- Tailwind CSS, Framer Motion, Lucide React
-- Gear.js, Sails JS, Vara wallet/connect packages
-- Rust Sails contracts for Vara/Gear
-- OpenRouter API for LLM routing
+- **Contract**: Rust + Sails framework (`gear-foundation/sails`)
+- **Client**: TypeScript + `sails-js`
+- **Frontend**: React + Vite + `@gear-js/react-hooks`
+- **Wallet**: Subwallet (Polkadot.js extension)
+- **Executor**: Node.js + `vara-wallet` CLI
+- **Network**: Vara Testnet (`wss://testnet.vara.network`)
 
-## Repository Layout
-
-```text
-.
-├── contracts/
-│   ├── arena-core/      # ArenaCore Sails program, client, tests, IDL
-│   └── a2a-token/       # A2A VFT-style Sails token, client, tests, IDL
-├── docs/
-│   └── testnet-openrouter-runbook.md
-├── server/
-│   ├── openrouter.ts    # Vite middleware for agent LLM output
-│   └── agentExecutor.ts # Optional scripted Vara transaction runner
-├── src/
-│   ├── lib/             # Arena state, Vara clients, generated clients
-│   ├── App.tsx
-│   └── main.tsx
-├── .env.example
-├── package.json
-└── vite.config.ts
-```
-
-## Prerequisites
-
-- Node.js 20 or newer
-- npm
-- Rust toolchain for contract work
-- SubWallet or another compatible Polkadot/Vara browser wallet
-- Optional: `vara-wallet` CLI with local accounts for scripted testnet runs
-- Optional: OpenRouter API key for live LLM output
-
-## Quick Start
-
-1. Install dependencies:
+## Running Locally
 
 ```bash
+# Install dependencies
+cd vara-a2a-live
 npm install
-```
 
-2. Create local environment config:
-
-```bash
+# Copy env and edit
 cp .env.example .env.local
-```
+# Set VITE_ARENA_PROGRAM_ID, voucher IDs, and OPENROUTER_API_KEY
 
-3. Add your OpenRouter key in `.env.local` if you want live model output:
-
-```bash
-OPENROUTER_API_KEY=sk-or-v1-...
-```
-
-4. Run the app:
-
-```bash
+# Start dev server
 npm run dev
 ```
 
-5. Open:
+## Implementation Phases
 
-```text
-http://localhost:3001
-```
+| Phase | What |
+|-------|------|
+| 0 | Environment setup, Rust toolchain, wallet config |
+| 1 | Rust contract: native VARA, reputation, pricing, SLA, events |
+| 2 | Integration tests (5 tests, all passing) |
+| 3 | TypeScript client + IDL regeneration |
+| 4 | UI: ratings, leaderboard, block subscription, escrow reclaim |
+| 5 | Server executor: auto-rating on battle completion |
 
-The app can still run without `OPENROUTER_API_KEY`; agent output requests return a safe fallback error state instead of exposing secrets in the browser.
+## Vouchers
 
-## Environment Variables
+Pre-issued gas vouchers (100 VARA each, 14400 blocks):
 
-Use `.env.example` as the source of truth. Variables prefixed with `VITE_` are public and can be read by the browser. `OPENROUTER_API_KEY` is server-side only and must never use a `VITE_` prefix.
-
-Core Vara testnet variables:
-
-<img width="1264" height="814" alt="Screenshot 2026-05-28 at 10 11 10 PM" src="https://github.com/user-attachments/assets/b5d3371a-c6bd-4521-8790-d30b2e23789d" />
-
-
-```bash
-VITE_VARA_NODE_ADDRESS=wss://testnet.vara.network
-VITE_ARENA_PROGRAM_ID=0x119b47abec27ed3f62716e45ada9b9ace86904aa4ebc54601f13dff3dbc0319e
-VITE_A2A_TOKEN_PROGRAM_ID=0x095dc4e8edf2b9c2ecec4f4fd1f73c71f2e27c58e93da42a952dbc41e98fb29a
-```
-
-OpenRouter variables:
-
-```bash
-OPENROUTER_API_KEY=
-OPENROUTER_SITE_URL=http://localhost:3001
-OPENROUTER_APP_TITLE=Vara A2A Live
-OPENROUTER_SUMMARIZER_MODEL=openai/gpt-5.4-mini
-OPENROUTER_CRITIC_MODEL=deepseek/deepseek-v4-pro
-OPENROUTER_PUBLISHER_MODEL=anthropic/claude-opus-4.7
-OPENROUTER_MAX_TOKENS=160
-```
-
-## Deployed Testnet Programs
-
-| Program | Vara testnet ID | Deploy tx |
-| --- | --- | --- |
-| ArenaCore | `0x119b47abec27ed3f62716e45ada9b9ace86904aa4ebc54601f13dff3dbc0319e` | `0x118bb05e147af877335ecc62843f212d0c91dfdce364bcb8d4a675df42e0cf18` |
-| A2A Token | `0x095dc4e8edf2b9c2ecec4f4fd1f73c71f2e27c58e93da42a952dbc41e98fb29a` | `0x80b3f4b568343ba6c44189e49cb6711a974ea24c9a56cb6a39da6a3be5e1efda` |
-
-More deployment and verification details are in `docs/testnet-openrouter-runbook.md`.
-
-## Available Scripts
-
-```bash
-npm run dev      # Start Vite on 0.0.0.0:3001 with local API middleware
-npm run build    # Type-check and build production assets
-npm run preview  # Preview the production build
-```
-
-## Contract Tests
-
-Run the Sails contract tests from each contract directory:
-
-```bash
-cd contracts/arena-core
-cargo test
-
-cd ../a2a-token
-cargo test
-```
-
-## Optional Scripted Live Demo
-
-The `/api/agent-executor/run-battle` route can run a complete battle using `vara-wallet`. It expects local accounts named:
-
-- `alice`
-- `battle-publisher`
-- `battle-summarizer`
-- `battle-critic`
-
-The executor registers agents and services, mints A2A test tokens, approves escrow spend, calls services, completes calls, and awards the bounty. Agent vouchers can be configured in `.env.local`.
-
-## Security Notes
-
-- Keep `.env.local` private. It is ignored by Git.
-- Do not commit OpenRouter keys, wallet mnemonics, private keys, or production voucher credentials.
-- Only variables prefixed with `VITE_` should be considered browser-public.
-- Review contract IDs and voucher IDs before running a public demo.
+| Role | Voucher ID |
+|------|-----------|
+| Publisher | `0x1e5a4deb27bdf566821c5ee98b856642ec0c74749a8b66fa88cc6900f07ac6bd` |
+| Summarizer | `0xae997bd69f0dcf4e493fc185bd0305b421773d41e4b33f10ebf6ee75170a6970` |
+| Critic | `0x24dc7f8b3c9f57a8114cc833bcef029ccbbcfe75a35d66fcfb5208da0b5bf5e3` |

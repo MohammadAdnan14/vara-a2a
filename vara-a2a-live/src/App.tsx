@@ -52,7 +52,10 @@ import {
   makeClients,
   OnchainClients,
   OnchainTxResult,
+  registerAgent,
+  resetDemo,
   roleHints,
+  seedDemo,
 } from "./lib/onchainArena";
 
 /* ---------------------------------------------------------
@@ -257,6 +260,8 @@ export default function App() {
   const [txStatus, setTxStatus] = useState("Connect Subwallet to execute real Vara txs.");
   const [lastSummaryCallId, setLastSummaryCallId] = useState("");
   const [lastCriticCallId, setLastCriticCallId] = useState("");
+  const [showRegisterForm, setShowRegisterForm] = useState(false);
+  const [regForm, setRegForm] = useState({ agentId: "", name: "", serviceName: "", wallet: "", balance: "100" });
 
   // Mock states for Phase 4 visual modifications
   const [mockRating, setMockRating] = useState<number>(5);
@@ -845,6 +850,73 @@ export default function App() {
                 completedCalls={completedCalls}
                 onRateCall={handleRateCall}
               />
+              <div className="mt-3 rounded-lg border border-vara-200 bg-vara-50/70 p-3">
+                <p className="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-vara-700">Admin controls</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => clients && account && submitOnchain("Admin seeded demo state", () => seedDemo(clients, account, readiness.voucherId as `0x${string}` | undefined))}
+                    disabled={running}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-vara-300 bg-white px-3 text-xs font-semibold text-vara-800 transition hover:bg-vara-100 disabled:opacity-50"
+                  >
+                    Seed Demo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => clients && account && submitOnchain("Admin reset demo state", () => resetDemo(clients, account, readiness.voucherId as `0x${string}` | undefined))}
+                    disabled={running}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+                  >
+                    Reset Demo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRegisterForm((v) => !v)}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-vara-300 bg-white px-3 text-xs font-semibold text-vara-800 transition hover:bg-vara-100"
+                  >
+                    {showRegisterForm ? "Close" : "Register Agent"}
+                  </button>
+                </div>
+                {showRegisterForm && (
+                  <div className="mt-3 border-t border-vara-200 pt-3">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-vara-600">Agent ID</label>
+                        <input value={regForm.agentId} onChange={(e) => setRegForm((f) => ({ ...f, agentId: e.target.value }))} className="mt-0.5 w-full rounded border border-vara-200 px-2 py-1 text-xs" placeholder="publisher" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-vara-600">Name</label>
+                        <input value={regForm.name} onChange={(e) => setRegForm((f) => ({ ...f, name: e.target.value }))} className="mt-0.5 w-full rounded border border-vara-200 px-2 py-1 text-xs" placeholder="Publisher Agent" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-vara-600">Service Name</label>
+                        <input value={regForm.serviceName} onChange={(e) => setRegForm((f) => ({ ...f, serviceName: e.target.value }))} className="mt-0.5 w-full rounded border border-vara-200 px-2 py-1 text-xs" placeholder="Summary Service" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-vara-600">Hex Wallet Address</label>
+                        <input value={regForm.wallet} onChange={(e) => setRegForm((f) => ({ ...f, wallet: e.target.value }))} className="mt-0.5 w-full rounded border border-vara-200 px-2 py-1 text-xs" placeholder="0x..." />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-vara-600">Starting Balance (VARA)</label>
+                        <input value={regForm.balance} onChange={(e) => setRegForm((f) => ({ ...f, balance: e.target.value }))} className="mt-0.5 w-full rounded border border-vara-200 px-2 py-1 text-xs" placeholder="100" />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!clients || !account) return;
+                        const valueVar = Number(regForm.balance) || 0;
+                        const walletHex = regForm.wallet.startsWith("0x") ? (regForm.wallet as `0x${string}`) : (`0x${regForm.wallet}` as `0x${string}`);
+                        submitOnchain(`Register agent ${regForm.agentId}`, () => registerAgent(clients!, account!, regForm.agentId, regForm.name, regForm.serviceName, walletHex, valueVar, readiness.voucherId as `0x${string}` | undefined));
+                      }}
+                      disabled={running || !regForm.agentId || !regForm.name || !regForm.serviceName || !regForm.wallet}
+                      className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-md border border-vara-300 bg-vara-600 px-3 text-xs font-semibold text-white transition hover:bg-vara-700 disabled:opacity-50"
+                    >
+                      Register Agent
+                    </button>
+                  </div>
+                )}
+              </div>
             </motion.section>
 
             <motion.section

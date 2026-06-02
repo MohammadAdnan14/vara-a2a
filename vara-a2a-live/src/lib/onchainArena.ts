@@ -155,6 +155,18 @@ export async function refundTimeout(clients: OnchainClients, account: Account, c
   return signAndSend(clients.arena.arenaCore.refundTimeout(callId), account, undefined, voucherId);
 }
 
+export async function seedDemo(clients: OnchainClients, account: Account, voucherId?: HexString) {
+  return signAndSend(clients.arena.arenaCore.seedDemo(), account, undefined, voucherId);
+}
+
+export async function resetDemo(clients: OnchainClients, account: Account, voucherId?: HexString) {
+  return signAndSend(clients.arena.arenaCore.resetDemo(), account, undefined, voucherId);
+}
+
+export async function registerAgent(clients: OnchainClients, account: Account, agentId: string, name: string, serviceName: string, wallet: HexString, startingBalance: number | string | bigint, voucherId?: HexString) {
+  return signAndSend(clients.arena.arenaCore.registerAgent(agentId, name, serviceName, wallet, startingBalance), account, undefined, voucherId);
+}
+
 export function makeClients(api: import("@gear-js/api").GearApi): OnchainClients {
   return {
     arena: new ArenaCore(api, deployedArenaCore.programId as HexString),
