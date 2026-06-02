@@ -682,7 +682,8 @@ export default function App() {
       });
 
       setTxStatus("Local agent executor is signing real Vara transactions with pre-funded agent wallets...");
-      const response = await fetch("/api/agent-executor/run-battle", {
+      const executorBase = (import.meta.env.VITE_AGENT_EXECUTOR_URL as string | undefined) || "";
+      const response = await fetch(`${executorBase}/api/agent-executor/run-battle`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

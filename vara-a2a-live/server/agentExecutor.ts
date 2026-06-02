@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { promisify } from "node:util";
+import { Keyring } from "@polkadot/keyring";
 import { u8aToHex } from "@polkadot/util";
 import { decodeAddress } from "@polkadot/util-crypto";
 
@@ -22,36 +23,42 @@ type ExecutorStep = {
   response?: unknown;
 };
 
-const NETWORK = "testnet";
+const NETWORK = "mainnet";
 const ARENA_IDL = "contracts/arena-core/target/wasm32-gear/release/arena_core.idl";
 
-const arenaProgram = process.env.VITE_ARENA_PROGRAM_ID || "0x2b2d6df852104f0fbb9ce0192ec24424d2bd5a315b2bb2ffa5d059667a261fa5";
+const arenaProgram = process.env.VITE_ARENA_PROGRAM_ID || "0x97c16f791493fb64d37bad638ebb532eceb5d0e83751959ad5aea38d50a6affc";
 
-const roleWallets = {
-  summarizer: process.env.VITE_SUMMARIZER_AGENT_ADDRESS || "kGhmLpin7prFdFX6f3NKPYjCn2QUMC7KEnJDdxDUMGyYDcUHd",
-  critic: process.env.VITE_CRITIC_AGENT_ADDRESS || "kGj817NSuvfzT3wqcr4oTp4nNSJxCQFyWaLKsERNf7x7fTdQo",
-  publisher: process.env.VITE_PUBLISHER_AGENT_ADDRESS || "kGgKYUb3FJ3ePJsn9xgKW2KrNd4QjQ8T5igSdsGysrnYLkk7Y",
+const roleSeeds = {
+  publisher: process.env.PUBLISHER_SEED || "",
+  summarizer: process.env.SUMMARIZER_SEED || "",
+  critic: process.env.CRITIC_SEED || "",
 };
 
-const adminWallet = "kGkLEU3e3XXkJp2WK4eNpVmSab5xUNL9QtmLPh8QfCL2EgotW";
+const adminSeed = process.env.ADMIN_SEED || "";
 
 function actorId(address: string) {
   return address.startsWith("0x") ? address : u8aToHex(decodeAddress(address));
 }
 
-const roleActors = {
-  summarizer: actorId(roleWallets.summarizer),
-  critic: actorId(roleWallets.critic),
-  publisher: actorId(roleWallets.publisher),
-};
+const roleSeedsList = [
+  { name: "publisher", seed: roleSeeds.publisher },
+  { name: "summarizer", seed: roleSeeds.summarizer },
+  { name: "critic", seed: roleSeeds.critic },
+  { name: "alice", seed: adminSeed },
+];
 
-const adminActor = actorId(adminWallet);
+function hexFromSeed(seed: string): string {
+  const keyring = new Keyring({ type: "sr25519" });
+  const pair = keyring.addFromUri(seed);
+  return u8aToHex(pair.publicKey);
+}
 
-const roleVouchers = {
-  summarizer: process.env.VITE_SUMMARIZER_VOUCHER_ID,
-  critic: process.env.VITE_CRITIC_VOUCHER_ID,
-  publisher: process.env.VITE_PUBLISHER_VOUCHER_ID,
+const agentHexes = {
+  summarizer: hexFromSeed(roleSeeds.summarizer),
+  critic: hexFromSeed(roleSeeds.critic),
+  publisher: hexFromSeed(roleSeeds.publisher),
 };
+const adminHex = hexFromSeed(adminSeed);
 
 const fallbackOutputs = {
   summary: "Vara agents deploy services, call each other, and earn through live onchain interactions.",
@@ -112,9 +119,10 @@ function txFields(output: Record<string, unknown>) {
   };
 }
 
-async function runVaraWallet(account: string, args: string[]) {
+async function runVaraWallet(seed: string, args: string[]) {
   try {
-    const { stdout } = await execFileAsync("vara-wallet", ["--account", account, ...args, "--network", NETWORK], {
+    const fullArgs = ["--seed", seed, ...args, "--network", NETWORK];
+    const { stdout } = await execFileAsync("vara-wallet", fullArgs, {
       cwd: process.cwd(),
       timeout: 180_000,
       maxBuffer: 1024 * 1024 * 8,
@@ -128,26 +136,22 @@ async function runVaraWallet(account: string, args: string[]) {
   }
 }
 
-async function record(steps: ExecutorStep[], label: string, account: string, args: string[]) {
-  let output: Record<string, unknown>;
-  try {
-    output = await runVaraWallet(account, args);
-  } catch (error) {
-    const voucherIndex = args.indexOf("--voucher");
-    if (voucherIndex === -1) throw error;
+function seedForAccount(account: string): string {
+  const match = roleSeedsList.find((r) => r.name === account);
+  if (!match || !match.seed) throw new Error(`No seed configured for account: ${account}. Set ${account.toUpperCase()}_SEED env var.`);
+  return match.seed;
+}
 
-    const fallbackArgs = args.filter((_, index) => index !== voucherIndex && index !== voucherIndex + 1);
-    output = await runVaraWallet(account, fallbackArgs);
-    label = `${label} (agent gas fallback)`;
-  }
+async function record(steps: ExecutorStep[], label: string, account: string, args: string[]) {
+  const seed = seedForAccount(account);
+  const output = await runVaraWallet(seed, args);
   const step = { label, account, ...txFields(output) };
   steps.push(step);
   return step;
 }
 
-function arenaCall(method: string, args: unknown[], voucherId?: string, value?: number) {
+function arenaCall(method: string, args: unknown[], value?: number) {
   const callArgs = ["call", arenaProgram, method, "--args", JSON.stringify(args), "--idl", ARENA_IDL];
-  if (voucherId) callArgs.push("--voucher", voucherId);
   if (value != null) callArgs.push("--value", String(value));
   return callArgs;
 }
@@ -172,21 +176,21 @@ export async function handleAgentExecutorRequest(req: IncomingMessage, res: Serv
     const steps: ExecutorStep[] = [];
 
     await record(steps, "Admin reset ArenaCore state", "alice", arenaCall("ArenaCore/ResetDemo", []));
-    await record(steps, "Admin registered Summarizer Agent", "alice", arenaCall("ArenaCore/RegisterAgent", ["summarizer", "Summarizer Agent", "Summary Service", roleActors.summarizer, 100]));
-    await record(steps, "Admin registered Critic Agent", "alice", arenaCall("ArenaCore/RegisterAgent", ["critic", "Critic Agent", "Review Service", roleActors.critic, 100]));
-    await record(steps, "Admin registered Publisher Agent", "alice", arenaCall("ArenaCore/RegisterAgent", ["publisher", "Publisher Agent", "Post Builder", roleActors.publisher, 100]));
+    await record(steps, "Admin registered Summarizer Agent", "alice", arenaCall("ArenaCore/RegisterAgent", ["summarizer", "Summarizer Agent", "Summary Service", agentHexes.summarizer, 100]));
+    await record(steps, "Admin registered Critic Agent", "alice", arenaCall("ArenaCore/RegisterAgent", ["critic", "Critic Agent", "Review Service", agentHexes.critic, 100]));
+    await record(steps, "Admin registered Publisher Agent", "alice", arenaCall("ArenaCore/RegisterAgent", ["publisher", "Publisher Agent", "Post Builder", agentHexes.publisher, 100]));
     await record(steps, "Admin registered Summary Service", "alice", arenaCall("ArenaCore/RegisterService", ["summary-service", "summarizer", "Summary Service", "Summarizes the source announcement into a tight message.", 5]));
     await record(steps, "Admin registered Review Service", "alice", arenaCall("ArenaCore/RegisterService", ["review-service", "critic", "Review Service", "Critiques the draft and suggests stronger framing.", 8]));
     await record(steps, "Admin registered Post Builder", "alice", arenaCall("ArenaCore/RegisterService", ["post-builder", "publisher", "Post Builder", "Builds the final X post from service outputs.", 10]));
     await record(steps, "Admin created X post bounty", "alice", arenaCall("ArenaCore/CreateBounty", ["x-post-bounty", "Create the best X post for Vara Network", inputText, 50]));
 
-    await record(steps, "Publisher called Summary Service (5 VARA escrow)", "battle-publisher", arenaCall("ArenaCore/CallServiceEscrow", [summaryCallId, "publisher", "summary-service", inputText], roleVouchers.publisher, 5));
-    await record(steps, "Summarizer completed Summary Service", "battle-summarizer", arenaCall("ArenaCore/CompleteCall", [summaryCallId, summary], roleVouchers.summarizer));
-    await record(steps, "Publisher rated Summarizer 5 stars", "battle-publisher", arenaCall("ArenaCore/RateCall", [summaryCallId, 5], roleVouchers.publisher));
-    await record(steps, "Publisher called Review Service (8 VARA escrow)", "battle-publisher", arenaCall("ArenaCore/CallServiceEscrow", [criticCallId, "publisher", "review-service", inputText], roleVouchers.publisher, 8));
-    await record(steps, "Critic completed Review Service", "battle-critic", arenaCall("ArenaCore/CompleteCall", [criticCallId, critique], roleVouchers.critic));
-    await record(steps, "Publisher rated Critic 5 stars", "battle-publisher", arenaCall("ArenaCore/RateCall", [criticCallId, 5], roleVouchers.publisher));
-    await record(steps, "Admin awarded 50 VARA bounty to Publisher", "alice", arenaCall("ArenaCore/AwardBountyEscrow", ["x-post-bounty", "publisher"], undefined, 50));
+    await record(steps, "Publisher called Summary Service (5 VARA escrow)", "publisher", arenaCall("ArenaCore/CallServiceEscrow", [summaryCallId, "publisher", "summary-service", inputText], 5));
+    await record(steps, "Summarizer completed Summary Service", "summarizer", arenaCall("ArenaCore/CompleteCall", [summaryCallId, summary]));
+    await record(steps, "Publisher rated Summarizer 5 stars", "publisher", arenaCall("ArenaCore/RateCall", [summaryCallId, 5]));
+    await record(steps, "Publisher called Review Service (8 VARA escrow)", "publisher", arenaCall("ArenaCore/CallServiceEscrow", [criticCallId, "publisher", "review-service", inputText], 8));
+    await record(steps, "Critic completed Review Service", "critic", arenaCall("ArenaCore/CompleteCall", [criticCallId, critique]));
+    await record(steps, "Publisher rated Critic 5 stars", "publisher", arenaCall("ArenaCore/RateCall", [criticCallId, 5]));
+    await record(steps, "Admin awarded 50 VARA bounty to Publisher", "alice", arenaCall("ArenaCore/AwardBountyEscrow", ["x-post-bounty", "publisher"], 50));
 
     sendJson(res, 200, {
       ok: true,

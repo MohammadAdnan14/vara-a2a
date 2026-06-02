@@ -1,0 +1,10 @@
+{
+  "buildCommand": "cd vara-a2a-live && npm install --legacy-peer-deps && npm run build",
+  "outputDirectory": "vara-a2a-live/dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

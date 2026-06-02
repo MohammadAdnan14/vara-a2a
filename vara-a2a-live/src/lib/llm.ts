@@ -1,5 +1,7 @@
 import { bountyInput } from "./arena";
 
+const executorBase = (typeof import.meta !== "undefined" ? (import.meta.env?.VITE_AGENT_EXECUTOR_URL as string | undefined) : undefined) || "";
+
 export type AgentRole = "summarizer" | "critic" | "publisher";
 
 export type AgentOutputResult = {
@@ -34,7 +36,7 @@ export async function generateAgentOutput(
   context: { inputText?: string; summary?: string; critique?: string } = {},
 ): Promise<AgentOutputResult> {
   try {
-    const response = await fetch("/api/agent-output", {
+    const response = await fetch(`${executorBase}/api/agent-output`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -81,7 +83,7 @@ export async function generateAgentMessage(
   context: { inputText: string; turn: number; previousMessages: AgentDiscussionMessage[] },
 ): Promise<AgentDiscussionMessage> {
   try {
-    const response = await fetch("/api/agent-output", {
+    const response = await fetch(`${executorBase}/api/agent-output`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

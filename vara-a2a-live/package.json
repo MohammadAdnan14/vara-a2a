@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3001",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "start": "npx tsx server/index.ts"
   },
   "dependencies": {
     "@gear-js/api": "^0.45.0",
@@ -15,6 +16,7 @@
     "@gear-js/vara-ui": "^0.3.1",
     "@gear-js/wallet-connect": "^0.4.3",
     "@polkadot/extension-dapp": "^0.63.1",
+    "@polkadot/keyring": "^14.0.3",
     "@polkadot/react-identicon": "^3.16.7",
     "@tanstack/react-query": "^5.100.11",
     "@vitejs/plugin-react": "latest",
