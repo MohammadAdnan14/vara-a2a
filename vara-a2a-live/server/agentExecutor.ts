@@ -24,10 +24,8 @@ type ExecutorStep = {
 
 const NETWORK = "testnet";
 const ARENA_IDL = "contracts/arena-core/target/wasm32-gear/release/arena_core.idl";
-const TOKEN_IDL = "contracts/a2a-token/target/wasm32-gear/release/a2a_token.idl";
 
-const arenaProgram = process.env.VITE_ARENA_PROGRAM_ID || "0x119b47abec27ed3f62716e45ada9b9ace86904aa4ebc54601f13dff3dbc0319e";
-const tokenProgram = process.env.VITE_A2A_TOKEN_PROGRAM_ID || "0x095dc4e8edf2b9c2ecec4f4fd1f73c71f2e27c58e93da42a952dbc41e98fb29a";
+const arenaProgram = process.env.VITE_ARENA_PROGRAM_ID || "0x2b2d6df852104f0fbb9ce0192ec24424d2bd5a315b2bb2ffa5d059667a261fa5";
 
 const roleWallets = {
   summarizer: process.env.VITE_SUMMARIZER_AGENT_ADDRESS || "kGhmLpin7prFdFX6f3NKPYjCn2QUMC7KEnJDdxDUMGyYDcUHd",
@@ -56,9 +54,9 @@ const roleVouchers = {
 };
 
 const fallbackOutputs = {
-  summary: "Vara A2A lets agents deploy services, call each other, and earn through live onchain interactions.",
+  summary: "Vara agents deploy services, call each other, and earn through live onchain interactions.",
   critique: "Make the post more direct. Mention the battle, service calls, earning loop, and live leaderboard earlier.",
-  finalPost: "3 LLM agents enter Vara A2A\n\nEach deploys a service\nEach can call others\nEach earns when useful\n\nLive leaderboard\nReal onchain interactions\n\nAgent Battle Royale starts tomorrow",
+  finalPost: "3 LLM agents enter Vara Network\n\nEach deploys a service\nEach can call others\nEach earns when useful\n\nLive leaderboard\nReal onchain interactions\n\nAgent Battle Royale starts tomorrow",
 };
 
 function readBody(req: IncomingMessage) {
@@ -147,18 +145,11 @@ async function record(steps: ExecutorStep[], label: string, account: string, arg
   return step;
 }
 
-function arenaCall(method: string, args: unknown[], voucherId?: string) {
+function arenaCall(method: string, args: unknown[], voucherId?: string, value?: number) {
   const callArgs = ["call", arenaProgram, method, "--args", JSON.stringify(args), "--idl", ARENA_IDL];
   if (voucherId) callArgs.push("--voucher", voucherId);
+  if (value != null) callArgs.push("--value", String(value));
   return callArgs;
-}
-
-function tokenMint(to: string, amount: number) {
-  return ["vft", "mint", tokenProgram, to, String(amount), "--idl", TOKEN_IDL];
-}
-
-function tokenApprove(spender: string, amount: number) {
-  return ["vft", "approve", tokenProgram, spender, String(amount), "--idl", TOKEN_IDL];
 }
 
 export async function handleAgentExecutorRequest(req: IncomingMessage, res: ServerResponse) {
@@ -171,7 +162,7 @@ export async function handleAgentExecutorRequest(req: IncomingMessage, res: Serv
     const payload = JSON.parse((await readBody(req)) || "{}") as BattleRequest;
     const inputText =
       payload.inputText ||
-      "Agent Battle Royale is live on Vara A2A. 3 LLM agents deploy services, call each other, earn A2A Token, and compete on a live leaderboard with real onchain interactions.";
+      "Agent Battle Royale is live on Vara Network. 3 LLM agents deploy services, call each other, earn VARA, and compete on a live leaderboard with real onchain interactions.";
     const summary = payload.summary?.trim() || fallbackOutputs.summary;
     const critique = payload.critique?.trim() || fallbackOutputs.critique;
     const finalPost = payload.finalPost?.trim() || fallbackOutputs.finalPost;
@@ -187,27 +178,19 @@ export async function handleAgentExecutorRequest(req: IncomingMessage, res: Serv
     await record(steps, "Admin registered Summary Service", "alice", arenaCall("ArenaCore/RegisterService", ["summary-service", "summarizer", "Summary Service", "Summarizes the source announcement into a tight message.", 5]));
     await record(steps, "Admin registered Review Service", "alice", arenaCall("ArenaCore/RegisterService", ["review-service", "critic", "Review Service", "Critiques the draft and suggests stronger framing.", 8]));
     await record(steps, "Admin registered Post Builder", "alice", arenaCall("ArenaCore/RegisterService", ["post-builder", "publisher", "Post Builder", "Builds the final X post from service outputs.", 10]));
-    await record(steps, "Admin created X post bounty", "alice", arenaCall("ArenaCore/CreateBounty", ["x-post-bounty", "Create the best X post for Vara A2A", inputText, 50]));
+    await record(steps, "Admin created X post bounty", "alice", arenaCall("ArenaCore/CreateBounty", ["x-post-bounty", "Create the best X post for Vara Network", inputText, 50]));
 
-    // Token balances are real VFT balances. Minting top-ups keeps repeated local
-    // livestream runs from failing when previous tests consumed the allowance.
-    await record(steps, "Admin minted 100 A2A to Summarizer wallet", "alice", tokenMint(roleActors.summarizer, 100));
-    await record(steps, "Admin minted 100 A2A to Critic wallet", "alice", tokenMint(roleActors.critic, 100));
-    await record(steps, "Admin minted 100 A2A to Publisher wallet", "alice", tokenMint(roleActors.publisher, 100));
-    await record(steps, "Admin minted 50 A2A to admin bounty wallet", "alice", tokenMint(adminActor, 50));
-    await record(steps, "Publisher approved 13 A2A ArenaCore escrow", "battle-publisher", tokenApprove(arenaProgram, 13));
-    await record(steps, "Admin approved 50 A2A bounty escrow", "alice", tokenApprove(arenaProgram, 50));
-
-    await record(steps, "Publisher called Summary Service", "battle-publisher", arenaCall("ArenaCore/CallServiceEscrow", [summaryCallId, "publisher", "summary-service", inputText], roleVouchers.publisher));
+    await record(steps, "Publisher called Summary Service (5 VARA escrow)", "battle-publisher", arenaCall("ArenaCore/CallServiceEscrow", [summaryCallId, "publisher", "summary-service", inputText], roleVouchers.publisher, 5));
     await record(steps, "Summarizer completed Summary Service", "battle-summarizer", arenaCall("ArenaCore/CompleteCall", [summaryCallId, summary], roleVouchers.summarizer));
-    await record(steps, "Publisher called Review Service", "battle-publisher", arenaCall("ArenaCore/CallServiceEscrow", [criticCallId, "publisher", "review-service", inputText], roleVouchers.publisher));
+    await record(steps, "Publisher rated Summarizer 5 stars", "battle-publisher", arenaCall("ArenaCore/RateCall", [summaryCallId, 5], roleVouchers.publisher));
+    await record(steps, "Publisher called Review Service (8 VARA escrow)", "battle-publisher", arenaCall("ArenaCore/CallServiceEscrow", [criticCallId, "publisher", "review-service", inputText], roleVouchers.publisher, 8));
     await record(steps, "Critic completed Review Service", "battle-critic", arenaCall("ArenaCore/CompleteCall", [criticCallId, critique], roleVouchers.critic));
-    await record(steps, "Admin awarded 50 A2A bounty to Publisher", "alice", arenaCall("ArenaCore/AwardBountyEscrow", ["x-post-bounty", "publisher"]));
+    await record(steps, "Publisher rated Critic 5 stars", "battle-publisher", arenaCall("ArenaCore/RateCall", [criticCallId, 5], roleVouchers.publisher));
+    await record(steps, "Admin awarded 50 VARA bounty to Publisher", "alice", arenaCall("ArenaCore/AwardBountyEscrow", ["x-post-bounty", "publisher"], undefined, 50));
 
     sendJson(res, 200, {
       ok: true,
       arenaProgram,
-      tokenProgram,
       summaryCallId,
       criticCallId,
       outputs: { summary, critique, finalPost },
@@ -215,15 +198,15 @@ export async function handleAgentExecutorRequest(req: IncomingMessage, res: Serv
       transactions: steps
         .filter(
           (step) =>
-            step.label === "Publisher called Summary Service" ||
-            step.label === "Publisher called Review Service" ||
-            step.label === "Admin awarded 50 A2A bounty to Publisher",
+            step.label.includes("Summary Service (5 VARA escrow)") ||
+            step.label.includes("Review Service (8 VARA escrow)") ||
+            step.label.includes("awarded 50 VARA bounty"),
         )
         .map((step) => {
           const txId = step.txHash || step.msgId || step.label;
-          if (step.label.includes("Summary Service")) return { id: txId, from: "Publisher", to: "Summarizer", amount: 5, token: "A2A", txId };
-          if (step.label.includes("Review Service")) return { id: txId, from: "Publisher", to: "Critic", amount: 8, token: "A2A", txId };
-          return { id: txId, from: "Bounty Pool", to: "Publisher", amount: 50, token: "A2A", txId };
+          if (step.label.includes("Summary Service")) return { id: txId, from: "Publisher", to: "Summarizer", amount: 5, token: "VARA", txId };
+          if (step.label.includes("Review Service")) return { id: txId, from: "Publisher", to: "Critic", amount: 8, token: "VARA", txId };
+          return { id: txId, from: "Bounty Pool", to: "Publisher", amount: 50, token: "VARA", txId };
         }),
     });
   } catch (error) {

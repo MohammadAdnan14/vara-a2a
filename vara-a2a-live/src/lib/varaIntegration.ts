@@ -3,10 +3,10 @@ export type VaraMode = "onchain";
 export const deployedArenaCore = {
   network: "Vara Network Testnet",
   nodeAddress: "wss://testnet.vara.network",
-  programId: "0x119b47abec27ed3f62716e45ada9b9ace86904aa4ebc54601f13dff3dbc0319e",
-  codeId: "0xa2cbd3d5a61d70a6119bd3ab7d51b5e2eeb62baee2ee79e4bb0e43f5ec6fe40e",
-  deployTxHash: "0x118bb05e147af877335ecc62843f212d0c91dfdce364bcb8d4a675df42e0cf18",
-  deployBlock: 27635065,
+  programId: "0x2b2d6df852104f0fbb9ce0192ec24424d2bd5a315b2bb2ffa5d059667a261fa5",
+  codeId: "0x6d6c015a50c5f32efb22c1493f36321129ffb57bd46797e995265bde2b3161dd",
+  deployTxHash: "0x7e86b984b191ddf24710f53c942466b7c0b7b7784da788fd0e582c493107c9ff",
+  deployBlock: 27939547,
 };
 
 export const varaEnvContract = {
