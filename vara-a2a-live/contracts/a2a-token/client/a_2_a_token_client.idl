@@ -1,0 +1,41 @@
+type BalanceEntry = struct {
+  owner: actor_id,
+  amount: u128,
+};
+
+constructor {
+  Create : (name: str, symbol: str, decimals: u8, admin: actor_id);
+};
+
+service Vft {
+  Approve : (spender: actor_id, value: u128) -> bool;
+  Mint : (to: actor_id, value: u128) -> bool;
+  Transfer : (to: actor_id, value: u128) -> bool;
+  TransferFrom : (from: actor_id, to: actor_id, value: u128) -> bool;
+  query Allowance : (owner: actor_id, spender: actor_id) -> u128;
+  query BalanceOf : (owner: actor_id) -> u128;
+  query Balances : () -> vec BalanceEntry;
+  query Decimals : () -> u8;
+  query Name : () -> str;
+  query Symbol : () -> str;
+  query TotalSupply : () -> u128;
+  query Version : () -> str;
+
+  events {
+    Transfer: struct {
+      from: actor_id,
+      to: actor_id,
+      value: u128,
+    };
+    Approval: struct {
+      owner: actor_id,
+      spender: actor_id,
+      value: u128,
+    };
+    Minted: struct {
+      to: actor_id,
+      value: u128,
+    };
+  }
+};
+

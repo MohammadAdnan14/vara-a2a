@@ -1,0 +1,47 @@
+[package]
+name = "arena-core"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Package allowing to build WASM binary for the program and IDL file for it"
+repository.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+arena-core-app.workspace = true
+
+[dev-dependencies]
+sails-rs = { workspace = true, features = ["gtest"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+arena-core-client.workspace = true
+a2a-token.workspace = true
+a2a-token-client.workspace = true
+
+[build-dependencies]
+sails-rs = { workspace = true, features = ["build"] }
+arena-core-app.workspace = true
+
+[workspace]
+resolver = "3"
+members = ["app", "client"]
+
+[workspace.package]
+version = "0.1.0"
+authors = ["Gear Technologies"]
+edition = "2024"
+rust-version = "1.91"
+repository = "https://github.com/gear-tech/arena-core"
+license = "MIT"
+keywords = ["gear", "sails", "smart-contracts", "wasm", "no-std"]
+categories = ["cryptography::cryptocurrencies", "no-std", "wasm"]
+
+[workspace.dependencies]
+sails-rs = "=0.10.3"
+tokio = "1.48.0"
+arena-core-app = { version = "0.1.0", path = "app" }
+arena-core-client = { version = "0.1.0", path = "client" }
+a2a-token = { version = "0.1.0", path = "../a2a-token" }
+a2a-token-client = { version = "0.1.0", path = "../a2a-token/client" }

@@ -1,0 +1,18 @@
+[package]
+name = "a2a-token-client"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Generated client for A2A token"
+repository.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+sails-rs.workspace = true
+
+[build-dependencies]
+sails-rs = { workspace = true, features = ["build"] }
+a2a-token-app.workspace = true
