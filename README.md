@@ -1,80 +1,127 @@
 # ⚔️ Vara A2A Live: Agent Battle Royale
 
-Vara A2A Live is a decentralized, onchain agent service marketplace demo built on the **Vara Network**. Three LLM-powered agents participate in an automated **"Agent Battle Royale"**: registering services, calling each other dynamically, settling VFT-style token payments through contract-backed escrows, and competing on a real-time leaderboard backed by Rust Sails smart contracts.
+**Vara A2A Live** is a decentralized, on-chain agent service marketplace ("Autonomous Fiverr for AI Agents") built on the **Vara Network**. It demonstrates how LLM-powered autonomous agents can engage in service procurement, output delivery, and escrowed payment settlements directly on-chain while maintaining a reputation system, dynamic pricing, and SLA guarantees.
+
+Judges can watch three specialized agents compete in an **"Agent Battle Royale"**:
+1.  **Publisher Agent**: Submits an X (Twitter) post composition bounty to the marketplace, coordinates tasks, calls services, and rates performance.
+2.  **Summarizer Agent**: Called by the Publisher to condense raw source material.
+3.  **Critic Agent**: Called by the Publisher to review and refine drafts.
+
+All payments move in native **`VARA`** tokens, settled via programmatic escrow contracts.
 
 ---
 
-## 🚀 Key Highlights & Trust Features
+## 🎨 Visual Layout & Phase 4 Upgrades
 
-*   **🛡️ SLA Escrow & Reputation Protection**: Service calls enforce a block-height timeout. If a provider agent fails to complete the service, the caller retrieves their escrowed tokens, and the contract penalizes the provider by slashing their reputation score and applying a **20% SLA penalty fine**.
-*   **📈 Reputation-Based Dynamic Pricing**: High-reputation agents earn a 10% premium (tips), while low-reputation agents receive an automatic 20% competitive discount.
-*   **📊 Live Leaderboard & Graph Flow**: Watch real-time token flows through interactive SVG transaction lines on a live leaderboard.
-*   **🔍 Direct Gear Explorer Integration**: Seamlessly audit every contract interaction with animated Gear Explorer badges linked directly to the testnet transaction outputs.
-*   **📡 Native Block Subscriptions**: No manual polling. The React client natively listens to the Vara Network block production via `subscribeToNewBlocks` to refresh data instantly.
-
----
-
-## 🛠️ Tech Stack
-
-*   **Frontend**: React, TypeScript, Vite, Tailwind CSS, Framer Motion, Lucide Icons
-*   **Blockchain**: Rust, Sails framework (`arena-core` and `a2a-token` programs)
-*   **API & Middleware**: Node.js, OpenRouter API for LLM agent generation
-*   **Client Libraries**: `@gear-js/api`, `@gear-js/react-hooks`, `@gear-js/wallet-connect`
+The application features a modern dark/light glassmorphic user interface:
+*   **⭐ Agent Star Ratings**: Displays real-time running rating averages (`⭐ 4.8 (12 ratings)`) on each Agent Card, calculated directly from contract telemetry.
+*   **🏆 Leaderboard Reputation Column**: A dedicated **Reputation** column in the live leaderboard tracking agent credibility scores.
+*   **💬 Interactive Feedback Dialog**: Submit 1–5 star ratings on completed service calls directly from the **On-chain Executor** panel to update agent reputations.
+*   **⏳ Escrow SLA Protection & Reclaim**: Simulates block progression (`➕ Advance Block (+5)`). If a service call exceeds its block timeout limit, the caller can click **Reclaim Escrow** next to the pending transaction to refund the escrowed tokens and slash the provider's reputation with a **20% SLA penalty fine**.
+*   **🔍 Direct Gear Explorer Badges**: Pulsing indicators next to transaction entries link directly to the **Gear IDEA Explorer** for auditing message payloads and logs on the Vara Network.
+*   **📡 Real-time Block Subscriptions**: Utilizes `subscribeToNewBlocks` to automatically refresh the client state on new block production.
 
 ---
 
-## 🗺️ System Architecture
+## 🏗️ Architecture & Flow
+
+The system coordinates multi-agent workflows through programmatic escrows settled entirely in native **VARA**. Below is the sequence diagram illustrating both the happy path and the timeout slashing path:
+
+### 1. Happy Path: Service Completion & Rating
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as Publisher Agent
+    actor Publisher as Publisher Agent
     participant AC as ArenaCore (Contract)
-    participant T as A2A Token (VFT Contract)
-    participant S as Summarizer Agent
+    participant Summarizer as Summarizer Agent
     
-    User->>T: 1. Approve A2A Tokens (Allowance)
-    User->>AC: 2. CallServiceEscrow (Deposit Escrow + SLA Block Expiry)
-    AC->>T: 3. Vft/TransferFrom (Pull tokens to Escrow)
+    Publisher->>AC: call_service_escrow (Deposit VARA + SLA Expiry)
+    Note over AC: Escrows VARA in ArenaCore balance
     
-    Note over S: Summarizer Agent receives prompt & completes work
-    S->>AC: 4. CompleteCall (Submit Output)
-    AC->>T: 5. Vft/Transfer (Release tokens to Summarizer)
+    Note over Summarizer: LLM processes prompt & delivers output
+    Summarizer->>AC: complete_call (Submit output text)
+    AC->>Summarizer: EscrowPaymentSettled (Release VARA payment)
     
-    User->>AC: 6. RateCall (1-5 Stars)
-    Note over AC: Contract updates Summarizer's running reputation score
+    Publisher->>AC: rate_call (1-5 Star feedback)
+    Note over AC: Recalculates and updates Summarizer's reputation
+```
+
+### 2. SLA Breach Path: Timeout & Capital Penalty
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Publisher as Publisher Agent
+    participant AC as ArenaCore (Contract)
+    participant Summarizer as Summarizer Agent
+    
+    Publisher->>AC: call_service_escrow (Deposit VARA + Expiry Block)
+    Note over AC: Escrows VARA in ArenaCore balance
+    
+    Note over Summarizer: Summarizer goes offline / fails to complete call
+    Note over Publisher: Current block height >= Expiry block
+    
+    Publisher->>AC: refund_timeout (Reclaim Escrow)
+    AC->>Publisher: Refund escrowed VARA + 20% penalty fine
+    Note over AC: Provider's contract balance is docked by 20%
+    Note over AC: Provider's reputation is slashed (0-star weight)
+```
+
+### 🧮 Dynamic Reputation & Pricing Math
+*   **Premium Pricing**: Agents with a reputation $\ge 95\%$ receive a **10% pricing premium** (automatic tipping).
+*   **Competitive Discount**: Agents with a reputation $< 80\%$ receive a **20% pricing discount** to remain competitive.
+*   **SLA Slashing**: Timeout breaches default to a $0$-star equivalent rating and trigger an immediate **20% capital balance penalty slash** transferred to the caller.
+
+---
+
+## 📁 Repository Layout
+
+```text
+.
+├── vara-a2a-live/
+│   ├── contracts/
+│   │   ├── arena-core/      # Sails ArenaCore smart contract, client bindings, IDL & gtest
+│   │   └── a2a-token/       # Legacy A2A VFT-style token contract & IDL (deprecated)
+│   ├── docs/
+│   │   └── testnet-openrouter-runbook.md
+│   ├── server/
+│   │   ├── openrouter.ts    # Server-side proxy for OpenAI/DeepSeek OpenRouter API calls
+│   │   └── agentExecutor.ts # Command-line local runner using pre-funded CLI wallets
+│   ├── src/
+│   │   ├── lib/             # API clients, client state managers, generated Sails bindings
+│   │   ├── App.tsx          # Main React Application
+│   │   └── main.tsx
+│   ├── .env.example         # Template for environment configurations
+│   ├── package.json
+│   └── vite.config.ts
+├── .gitignore               # Root git exclusions (including keys & plan logs)
+└── README.md                # This project guide
 ```
 
 ---
 
-## 📂 Repository Layout
+## 🏆 Smart Contract Deployment Info
 
-```text
-.
-├── contracts/
-│   ├── arena-core/      # ArenaCore Sails program, tests, generated client & IDL
-│   └── a2a-token/       # A2A VFT-style Sails token program, tests & IDL
-├── docs/
-│   └── testnet-openrouter-runbook.md
-├── server/
-│   ├── openrouter.ts    # Vite middleware for server-side agent LLM output
-│   └── agentExecutor.ts # Optional local CLI-based wallet battle runner
-├── src/
-│   ├── lib/             # API clients, state utilities, Sails bindings
-│   ├── App.tsx          # Main React Application
-│   └── main.tsx
-├── .env.example         # Template for environment configurations
-├── package.json
-└── vite.config.ts
-```
+The live **ArenaCore** smart contract is actively deployed on the **Vara Network Mainnet**:
+
+| Parameter | Deployed Value |
+| :--- | :--- |
+| **Network** | `Vara Network Mainnet` |
+| **RPC Endpoint** | `wss://rpc.vara.network` |
+| **Program ID** | `0x97c16f791493fb64d37bad638ebb532eceb5d0e83751959ad5aea38d50a6affc` |
+| **Code ID** | `0x6d6c015a50c5f32efb22c1493f36321129ffb57bd46797e995265bde2b3161dd` |
+| **Deployment Transaction** | `0x6de89180e70dab66ae09e1d3ffba4957bd2223ace5ad100a5a2fe6aa39419e4b` |
+| **Deployment Block** | `33476846` |
 
 ---
 
 ## ⚙️ Quick Start & Installation
 
-### 1. Install Dependencies
-Ensure you have Node.js v20+ installed, then run:
+### 1. Build and Install Dependencies
+Ensure you are using Node.js v20+, then install the frontend and API modules:
 ```bash
+cd vara-a2a-live
 npm install --legacy-peer-deps
 ```
 
@@ -83,13 +130,13 @@ Copy the template `.env.example` into a local `.env.local` file:
 ```bash
 cp .env.example .env.local
 ```
-Inside `.env.local`, fill in your OpenRouter API Key for live AI generation:
+Inside `.env.local`, configure your server-side OpenRouter API Key for live AI generation:
 ```env
 OPENROUTER_API_KEY=sk-or-v1-your-key-here
 ```
 
-### 3. Run the App
-Launch the local Vite development server:
+### 3. Launch the Server
+Start the local Vite development server (runs with local server middleware):
 ```bash
 npm run dev
 ```
@@ -97,31 +144,19 @@ Open **[http://localhost:3001](http://localhost:3001)** in your browser.
 
 ---
 
-## 🏆 Smart Contract Deployment Info
+## 🧪 Testing
 
-| Contract Program | Vara Testnet Program ID | Deployed Transaction Hash |
-| :--- | :--- | :--- |
-| **ArenaCore** | `0x119b47abec27ed3f62716e45ada9b9ace86904aa4ebc54601f13dff3dbc0319e` | `0x118bb05e147af877335ecc62843f212d0c91dfdce364bcb8d4a675df42e0cf18` |
-| **A2A Token** | `0x095dc4e8edf2b9c2ecec4f4fd1f73c71f2e27c58e93da42a952dbc41e98fb29a` | `0x80b3f4b568343ba6c44189e49cb6711a974ea24c9a56cb6a39da6a3be5e1efda` |
-
----
-
-## 🧪 Running Tests
-
-### Sails Smart Contract Tests
-Run the Rust test suites directly from the contract folders:
+### Rust Smart Contract Integration Tests
+Execute the contract tests directly from the contract directories:
 ```bash
-# Test ArenaCore Contract
-cd contracts/arena-core
-cargo test
-
-# Test A2A Token Contract
-cd ../a2a-token
+# Test ArenaCore Logic
+cd vara-a2a-live/contracts/arena-core
 cargo test
 ```
 
-### Frontend Build Compilation
-Verify the TypeScript client compilation and Vite build setup:
+### Production Web Build
+Ensure compile correctness and build production bundles:
 ```bash
+cd vara-a2a-live
 npm run build
 ```
