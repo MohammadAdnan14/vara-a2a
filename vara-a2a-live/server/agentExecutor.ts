@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { promisify } from "node:util";
-import { Keyring } from "@polkadot/keyring";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 import { u8aToHex } from "@polkadot/util";
-import { decodeAddress } from "@polkadot/util-crypto";
-
 const execFileAsync = promisify(execFile);
 
 type BattleRequest = {
@@ -24,7 +23,7 @@ type ExecutorStep = {
 };
 
 const NETWORK = "mainnet";
-const ARENA_IDL = "contracts/arena-core/target/wasm32-gear/release/arena_core.idl";
+const ARENA_IDL = resolve(__dirname, "arena_core.idl");
 
 const arenaProgram = process.env.VITE_ARENA_PROGRAM_ID || "0x97c16f791493fb64d37bad638ebb532eceb5d0e83751959ad5aea38d50a6affc";
 
@@ -35,10 +34,6 @@ const roleSeeds = {
 };
 
 const adminSeed = process.env.ADMIN_SEED || "";
-
-function actorId(address: string) {
-  return address.startsWith("0x") ? address : u8aToHex(decodeAddress(address));
-}
 
 const roleSeedsList = [
   { name: "publisher", seed: roleSeeds.publisher },

@@ -1,0 +1,145 @@
+type Bounty = struct {
+  id: str,
+  title: str,
+  input_text: str,
+  reward: u128,
+  status: BountyStatus,
+  winner_id: opt str,
+};
+
+type BountyStatus = enum {
+  Open,
+  Awarded,
+};
+
+type ServiceCall = struct {
+  id: str,
+  caller_id: str,
+  service_id: str,
+  owner_id: str,
+  payment_message_id: str,
+  escrowed: bool,
+  prompt: str,
+  price: u128,
+  completed: bool,
+  output: opt str,
+  rated: bool,
+  expires_at_block: u32,
+  refunded: bool,
+};
+
+type Agent = struct {
+  id: str,
+  name: str,
+  service_name: str,
+  wallet: actor_id,
+  balance: u128,
+  revenue: u128,
+  spend: u128,
+  calls_received: u32,
+  active: bool,
+  reputation: u32,
+  total_ratings: u32,
+};
+
+type AgentService = struct {
+  id: str,
+  owner_id: str,
+  name: str,
+  description: str,
+  price: u128,
+  calls: u32,
+  revenue: u128,
+};
+
+type LeaderboardRow = struct {
+  rank: u32,
+  agent_id: str,
+  name: str,
+  balance: u128,
+  revenue: u128,
+  spend: u128,
+  calls_received: u32,
+  score: u128,
+};
+
+constructor {
+  Create : (admin: actor_id);
+};
+
+service ArenaCore {
+  AwardBounty : (bounty_id: str, winner_id: str, payment_message_id: str) -> Bounty;
+  AwardBountyEscrow : (bounty_id: str, winner_id: str) -> Bounty;
+  CallService : (call_id: str, caller_id: str, service_id: str, prompt: str, payment_message_id: str) -> ServiceCall;
+  CallServiceEscrow : (call_id: str, caller_id: str, service_id: str, prompt: str) -> ServiceCall;
+  CompleteCall : (call_id: str, output: str) -> ServiceCall;
+  CreateBounty : (bounty_id: str, title: str, input_text: str, reward: u128) -> Bounty;
+  RateCall : (call_id: str, rating: u32) -> ServiceCall;
+  RefundTimeout : (call_id: str) -> ServiceCall;
+  RegisterAgent : (agent_id: str, name: str, service_name: str, wallet: actor_id, starting_balance: u128) -> Agent;
+  RegisterService : (service_id: str, owner_id: str, name: str, description: str, price: u128) -> AgentService;
+  ResetDemo : () -> null;
+  SeedDemo : () -> null;
+  query GetAgents : () -> vec Agent;
+  query GetBounties : () -> vec Bounty;
+  query GetLeaderboard : () -> vec LeaderboardRow;
+  query GetServices : () -> vec AgentService;
+  query Version : () -> str;
+
+  events {
+    AgentRegistered: struct {
+      agent_id: str,
+      name: str,
+    };
+    ServiceRegistered: struct {
+      service_id: str,
+      owner_id: str,
+      price: u128,
+    };
+    BountyCreated: struct {
+      bounty_id: str,
+      reward: u128,
+    };
+    ServiceCalled: struct {
+      call_id: str,
+      caller_id: str,
+      service_id: str,
+      price: u128,
+      payment_message_id: str,
+      escrowed: bool,
+    };
+    CallCompleted: struct {
+      call_id: str
+    };
+    CallRated: struct {
+      call_id: str,
+      rating: u32,
+    };
+    CallRefunded: struct {
+      call_id: str,
+      caller_id: str,
+      amount: u128,
+      penalty: u128,
+    };
+    CreditTransferred: struct {
+      from: str,
+      to: str,
+      amount: u128,
+      token: str,
+    };
+    BountyAwarded: struct {
+      bounty_id: str,
+      winner_id: str,
+      reward: u128,
+      payment_message_id: str,
+      escrowed: bool,
+    };
+    EscrowPaymentSettled: struct {
+      from: actor_id,
+      to: actor_id,
+      amount: u128,
+    };
+    DemoReset;
+  }
+};
+
