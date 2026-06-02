@@ -388,6 +388,16 @@ export default function App() {
   }, [clients]);
 
   useEffect(() => {
+    if (!api || !clients) return;
+    const unsub = api.gearEvents.subscribeToNewBlocks(() => {
+      void refreshOnchainState();
+    });
+    return () => {
+      unsub.then((u) => u());
+    };
+  }, [api, clients]);
+
+  useEffect(() => {
     if (reducedMotion) {
       setStage(6);
       return;
