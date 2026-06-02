@@ -1,6 +1,6 @@
 import { bountyInput } from "./arena";
 
-const executorBase = (typeof import.meta !== "undefined" ? (import.meta.env?.VITE_AGENT_EXECUTOR_URL as string | undefined) : undefined) || "";
+const executorBase = (typeof import.meta !== "undefined" ? (import.meta.env?.VITE_AGENT_EXECUTOR_URL as string | undefined) : undefined) || "https://vara-a2a-production.up.railway.app";
 
 export type AgentRole = "summarizer" | "critic" | "publisher";
 
