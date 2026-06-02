@@ -47,10 +47,15 @@ const roleSeedsList = [
   { name: "alice", seed: adminSeed },
 ];
 
-function hexFromSeed(seed: string): string {
-  const keyring = new Keyring({ type: "sr25519" });
-  const pair = keyring.addFromUri(seed);
-  return u8aToHex(pair.publicKey);
+function hexFromSeed(seed: string): string | null {
+  if (!seed) return null;
+  try {
+    const keyring = new Keyring({ type: "sr25519" });
+    const pair = keyring.addFromUri(seed);
+    return u8aToHex(pair.publicKey);
+  } catch {
+    return null;
+  }
 }
 
 const agentHexes = {
