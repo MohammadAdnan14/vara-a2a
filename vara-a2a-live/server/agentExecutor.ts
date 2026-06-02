@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 import { Keyring } from "@polkadot/keyring";
 import { u8aToHex } from "@polkadot/util";
 const execFileAsync = promisify(execFile);
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 type BattleRequest = {
   inputText?: string;
