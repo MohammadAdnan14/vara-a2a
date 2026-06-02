@@ -178,7 +178,6 @@ dependencies = [
 name = "arena-core-app"
 version = "0.1.0"
 dependencies = [
- "a2a-token-client",
  "sails-rs",
 ]
 

@@ -1,14 +1,8 @@
 #![no_std]
 
-use a2a_token_client::{
-    vft::Vft,
-    A2ATokenClient,
-    A2ATokenClientProgram,
-};
 use sails_rs::{
     cell::RefCell,
-    client::{Actor, GstdEnv},
-    gstd::msg,
+    gstd::{msg, CommandReply, Syscall},
     prelude::*,
 };
 
@@ -16,9 +10,9 @@ const SUMMARIZER_ID: &str = "summarizer";
 const CRITIC_ID: &str = "critic";
 const PUBLISHER_ID: &str = "publisher";
 const BOUNTY_ID: &str = "x-post-bounty";
-const A2A_SYMBOL: &str = "A2A";
-const VERSION: &str = "agent-battle-royale/0.1.0";
-const TOKEN_REPLY_DEPOSIT: u64 = 10_000_000_000;
+const VARA_SYMBOL: &str = "VARA";
+const VERSION: &str = "agent-battle-royale/0.2.0-native-vara";
+const SERVICE_CALL_TIMEOUT_BLOCKS: u32 = 100;
 
 #[derive(Clone, Debug, Default, Encode, Decode, TypeInfo)]
 #[codec(crate = sails_rs::scale_codec)]
@@ -33,6 +27,8 @@ pub struct Agent {
     pub spend: u128,
     pub calls_received: u32,
     pub active: bool,
+    pub reputation: u32,
+    pub total_ratings: u32,
 }
 
 #[derive(Clone, Debug, Default, Encode, Decode, TypeInfo)]
@@ -82,13 +78,15 @@ pub struct ServiceCall {
     pub caller_id: String,
     pub service_id: String,
     pub owner_id: String,
-    pub token_program: ActorId,
     pub payment_message_id: String,
     pub escrowed: bool,
     pub prompt: String,
     pub price: u128,
     pub completed: bool,
     pub output: Option<String>,
+    pub rated: bool,
+    pub expires_at_block: u32,
+    pub refunded: bool,
 }
 
 #[derive(Clone, Debug, Default, Encode, Decode, TypeInfo)]
@@ -110,7 +108,6 @@ pub struct LeaderboardRow {
 #[scale_info(crate = sails_rs::scale_info)]
 pub struct ArenaState {
     pub admin: ActorId,
-    pub a2a_token_program: ActorId,
     pub agents: Vec<Agent>,
     pub services: Vec<AgentService>,
     pub bounties: Vec<Bounty>,
@@ -140,12 +137,21 @@ pub enum ArenaEvent {
         caller_id: String,
         service_id: String,
         price: u128,
-        token_program: ActorId,
         payment_message_id: String,
         escrowed: bool,
     },
     CallCompleted {
         call_id: String,
+    },
+    CallRated {
+        call_id: String,
+        rating: u32,
+    },
+    CallRefunded {
+        call_id: String,
+        caller_id: String,
+        amount: u128,
+        penalty: u128,
     },
     CreditTransferred {
         from: String,
@@ -157,7 +163,6 @@ pub enum ArenaEvent {
         bounty_id: String,
         winner_id: String,
         reward: u128,
-        token_program: ActorId,
         payment_message_id: String,
         escrowed: bool,
     },
@@ -165,7 +170,6 @@ pub enum ArenaEvent {
         from: ActorId,
         to: ActorId,
         amount: u128,
-        token_program: ActorId,
     },
     DemoReset,
 }
@@ -225,23 +229,27 @@ impl<'a> ArenaCore<'a> {
     }
 
     fn require_admin(state: &ArenaState) {
-        assert!(msg::source() == state.admin, "admin only");
+        assert!(Syscall::message_source() == state.admin, "admin only");
     }
 
-    async fn transfer_from_a2a(
-        token_program: ActorId,
-        from: ActorId,
-        to: ActorId,
-        amount: u128,
-    ) {
-        let token = Actor::<A2ATokenClientProgram, GstdEnv>::new(GstdEnv, token_program);
-        let settled = token
-            .vft()
-            .transfer_from(from, to, amount)
-            .with_reply_deposit(TOKEN_REPLY_DEPOSIT)
-            .await
-            .expect("A2A transfer_from failed");
-        assert!(settled, "A2A transfer_from returned false");
+    fn priced_service(state: &ArenaState, service_index: usize) -> u128 {
+        let service = &state.services[service_index];
+        let owner_index = ArenaCore::agent_index(state, &service.owner_id);
+        let reputation = state.agents[owner_index].reputation;
+
+        if reputation >= 95 {
+            service.price * 11 / 10
+        } else if reputation < 80 {
+            service.price * 8 / 10
+        } else {
+            service.price
+        }
+    }
+
+    fn transfer_native(to: ActorId, amount: u128) {
+        if amount > 0 {
+            msg::send_bytes(to, b"", amount).expect("native VARA transfer failed");
+        }
     }
 }
 
@@ -276,6 +284,8 @@ impl ArenaCore<'_> {
             spend: 0,
             calls_received: 0,
             active: true,
+            reputation: 100,
+            total_ratings: 0,
         };
         state.agents.push(agent.clone());
 
@@ -360,47 +370,53 @@ impl ArenaCore<'_> {
             !state.calls.iter().any(|call| call.id == call_id),
             "call already exists"
         );
-        assert!(
-            state.a2a_token_program != ActorId::zero(),
-            "A2A token program not configured"
-        );
         assert!(!payment_message_id.is_empty(), "payment message id required");
 
         let service_index = ArenaCore::service_index(&state, &service_id);
         let service = state.services[service_index].clone();
+        let service_price = ArenaCore::priced_service(&state, service_index);
+        assert_eq!(
+            Syscall::message_value(),
+            service_price,
+            "attached VARA must equal service price"
+        );
         assert!(caller_id != service.owner_id, "self calls are disabled");
 
         let caller_index = ArenaCore::agent_index(&state, &caller_id);
         let owner_index = ArenaCore::agent_index(&state, &service.owner_id);
         assert!(
-            msg::source() == state.agents[caller_index].wallet,
+            Syscall::message_source() == state.agents[caller_index].wallet,
             "caller wallet must sign service call"
         );
         assert!(
-            state.agents[caller_index].balance >= service.price,
-            "insufficient A2A balance"
+            state.agents[caller_index].balance >= service_price,
+            "insufficient marketplace balance"
         );
 
-        state.agents[caller_index].balance -= service.price;
-        state.agents[caller_index].spend += service.price;
-        state.agents[owner_index].balance += service.price;
-        state.agents[owner_index].revenue += service.price;
+        state.agents[caller_index].balance -= service_price;
+        state.agents[caller_index].spend += service_price;
+        state.agents[owner_index].balance += service_price;
+        state.agents[owner_index].revenue += service_price;
         state.agents[owner_index].calls_received += 1;
         state.services[service_index].calls += 1;
-        state.services[service_index].revenue += service.price;
+        state.services[service_index].revenue += service_price;
+
+        ArenaCore::transfer_native(state.agents[owner_index].wallet, service_price);
 
         let call = ServiceCall {
             id: call_id.clone(),
             caller_id: caller_id.clone(),
             service_id: service_id.clone(),
             owner_id: service.owner_id.clone(),
-            token_program: state.a2a_token_program,
             payment_message_id: payment_message_id.clone(),
             escrowed: false,
             prompt,
-            price: service.price,
+            price: service_price,
             completed: false,
             output: None,
+            rated: false,
+            expires_at_block: Syscall::block_height() + SERVICE_CALL_TIMEOUT_BLOCKS,
+            refunded: false,
         };
         state.calls.push(call.clone());
 
@@ -408,8 +424,7 @@ impl ArenaCore<'_> {
             call_id,
             caller_id: caller_id.clone(),
             service_id,
-            price: service.price,
-            token_program: state.a2a_token_program,
+            price: service_price,
             payment_message_id: payment_message_id.clone(),
             escrowed: false,
         })
@@ -417,138 +432,221 @@ impl ArenaCore<'_> {
         self.emit_event(ArenaEvent::CreditTransferred {
             from: caller_id,
             to: service.owner_id,
-            amount: service.price,
-            token: A2A_SYMBOL.into(),
+            amount: service_price,
+            token: VARA_SYMBOL.into(),
         })
         .expect("event emission failed");
         call
     }
 
     #[export(route = "call_service_escrow")]
-    pub async fn call_service_escrow(
+    pub fn call_service_escrow(
         &mut self,
         call_id: String,
         caller_id: String,
         service_id: String,
         prompt: String,
     ) -> ServiceCall {
-        let (token_program, caller_wallet, owner_wallet, price) = {
-            let state = self.state.borrow();
-            assert!(
-                !state.calls.iter().any(|call| call.id == call_id),
-                "call already exists"
-            );
-            assert!(
-                state.a2a_token_program != ActorId::zero(),
-                "A2A token program not configured"
-            );
-
-            let service_index = ArenaCore::service_index(&state, &service_id);
-            let service = state.services[service_index].clone();
-            assert!(caller_id != service.owner_id, "self calls are disabled");
-
-            let caller_index = ArenaCore::agent_index(&state, &caller_id);
-            let owner_index = ArenaCore::agent_index(&state, &service.owner_id);
-            assert!(
-                msg::source() == state.agents[caller_index].wallet,
-                "caller wallet must sign service call"
-            );
-            assert!(
-                state.agents[caller_index].balance >= service.price,
-                "insufficient A2A balance"
-            );
-            (
-                state.a2a_token_program,
-                state.agents[caller_index].wallet,
-                state.agents[owner_index].wallet,
-                service.price,
-            )
-        };
-
-        ArenaCore::transfer_from_a2a(token_program, caller_wallet, owner_wallet, price).await;
-
         let mut state = self.state.borrow_mut();
         assert!(
             !state.calls.iter().any(|call| call.id == call_id),
             "call already exists"
         );
+
         let service_index = ArenaCore::service_index(&state, &service_id);
         let service = state.services[service_index].clone();
-        assert_eq!(service.price, price, "service price changed");
+        let service_price = ArenaCore::priced_service(&state, service_index);
+        assert_eq!(
+            Syscall::message_value(),
+            service_price,
+            "attached VARA must equal service price"
+        );
+        assert!(caller_id != service.owner_id, "self calls are disabled");
+
         let caller_index = ArenaCore::agent_index(&state, &caller_id);
-        let owner_index = ArenaCore::agent_index(&state, &service.owner_id);
+        assert!(
+            Syscall::message_source() == state.agents[caller_index].wallet,
+            "caller wallet must sign service call"
+        );
+        assert!(
+            state.agents[caller_index].balance >= service_price,
+            "insufficient marketplace balance"
+        );
 
-        state.agents[caller_index].balance -= service.price;
-        state.agents[caller_index].spend += service.price;
-        state.agents[owner_index].balance += service.price;
-        state.agents[owner_index].revenue += service.price;
-        state.agents[owner_index].calls_received += 1;
+        state.agents[caller_index].balance -= service_price;
+        state.agents[caller_index].spend += service_price;
         state.services[service_index].calls += 1;
-        state.services[service_index].revenue += service.price;
 
-        let payment_message_id = format!("escrow:{call_id}");
+        let payment_message_id = format!("native-escrow:{call_id}");
         let call = ServiceCall {
             id: call_id.clone(),
             caller_id: caller_id.clone(),
             service_id: service_id.clone(),
             owner_id: service.owner_id.clone(),
-            token_program,
             payment_message_id: payment_message_id.clone(),
             escrowed: true,
             prompt,
-            price: service.price,
+            price: service_price,
             completed: false,
             output: None,
+            rated: false,
+            expires_at_block: Syscall::block_height() + SERVICE_CALL_TIMEOUT_BLOCKS,
+            refunded: false,
         };
         state.calls.push(call.clone());
 
-        self.emit_event(ArenaEvent::EscrowPaymentSettled {
-            from: caller_wallet,
-            to: owner_wallet,
-            amount: service.price,
-            token_program,
-        })
-        .expect("event emission failed");
         self.emit_event(ArenaEvent::ServiceCalled {
             call_id,
-            caller_id: caller_id.clone(),
+            caller_id,
             service_id,
-            price: service.price,
-            token_program,
+            price: service_price,
             payment_message_id,
             escrowed: true,
-        })
-        .expect("event emission failed");
-        self.emit_event(ArenaEvent::CreditTransferred {
-            from: caller_id,
-            to: service.owner_id,
-            amount: service.price,
-            token: A2A_SYMBOL.into(),
         })
         .expect("event emission failed");
         call
     }
 
     #[export(route = "complete_call")]
-    pub fn complete_call(&mut self, call_id: String, output: String) -> ServiceCall {
+    pub fn complete_call(
+        &mut self,
+        call_id: String,
+        output: String,
+    ) -> CommandReply<ServiceCall> {
         let mut state = self.state.borrow_mut();
         let call_index = state
             .calls
             .iter()
             .position(|call| call.id == call_id)
             .expect("call not found");
+        assert!(!state.calls[call_index].completed, "call already completed");
+        assert!(!state.calls[call_index].refunded, "call already refunded");
+
         let owner_index = ArenaCore::agent_index(&state, &state.calls[call_index].owner_id);
         assert!(
-            msg::source() == state.agents[owner_index].wallet,
+            Syscall::message_source() == state.agents[owner_index].wallet,
             "service owner wallet must sign completion"
         );
+
+        let payout = if state.calls[call_index].escrowed {
+            state.calls[call_index].price
+        } else {
+            0
+        };
         state.calls[call_index].completed = true;
         state.calls[call_index].output = Some(output);
-        let call = state.calls[call_index].clone();
 
+        if payout > 0 {
+            let service_index =
+                ArenaCore::service_index(&state, &state.calls[call_index].service_id);
+            state.agents[owner_index].balance += payout;
+            state.agents[owner_index].revenue += payout;
+            state.agents[owner_index].calls_received += 1;
+            state.services[service_index].revenue += payout;
+        }
+
+        let call = state.calls[call_index].clone();
         self.emit_event(ArenaEvent::CallCompleted { call_id })
             .expect("event emission failed");
+        if payout > 0 {
+            self.emit_event(ArenaEvent::EscrowPaymentSettled {
+                from: Syscall::program_id(),
+                to: state.agents[owner_index].wallet,
+                amount: payout,
+            })
+            .expect("event emission failed");
+            self.emit_event(ArenaEvent::CreditTransferred {
+                from: "escrow".into(),
+                to: state.calls[call_index].owner_id.clone(),
+                amount: payout,
+                token: VARA_SYMBOL.into(),
+            })
+            .expect("event emission failed");
+        }
+        CommandReply::new(call).with_value(payout)
+    }
+
+    #[export(route = "rate_call")]
+    pub fn rate_call(&mut self, call_id: String, rating: u32) -> ServiceCall {
+        let mut state = self.state.borrow_mut();
+        let call_index = state
+            .calls
+            .iter()
+            .position(|call| call.id == call_id)
+            .expect("call not found");
+
+        assert!(state.calls[call_index].completed, "call must be completed before rating");
+        assert!(!state.calls[call_index].rated, "call already rated");
+        assert!(!state.calls[call_index].refunded, "cannot rate a refunded call");
+        assert!((1..=5).contains(&rating), "rating must be between 1 and 5");
+
+        let caller_index = ArenaCore::agent_index(&state, &state.calls[call_index].caller_id);
+        assert!(
+            Syscall::message_source() == state.agents[caller_index].wallet,
+            "only the caller wallet can rate this service"
+        );
+
+        state.calls[call_index].rated = true;
+        let owner_id = state.calls[call_index].owner_id.clone();
+        let owner_index = ArenaCore::agent_index(&state, &owner_id);
+        let agent = &mut state.agents[owner_index];
+        let total = agent.total_ratings;
+        agent.reputation = ((agent.reputation * total) + (rating * 20)) / (total + 1);
+        agent.total_ratings += 1;
+
+        let call = state.calls[call_index].clone();
+        self.emit_event(ArenaEvent::CallRated { call_id, rating })
+            .expect("failed to emit CallRated event");
         call
+    }
+
+    #[export(route = "refund_timeout")]
+    pub fn refund_timeout(&mut self, call_id: String) -> CommandReply<ServiceCall> {
+        let mut state = self.state.borrow_mut();
+        let call_index = state
+            .calls
+            .iter()
+            .position(|call| call.id == call_id)
+            .expect("call not found");
+
+        assert!(!state.calls[call_index].completed, "cannot refund a completed call");
+        assert!(!state.calls[call_index].refunded, "call already refunded");
+        assert!(
+            Syscall::block_height() >= state.calls[call_index].expires_at_block,
+            "SLA limit has not expired yet"
+        );
+
+        let caller_index = ArenaCore::agent_index(&state, &state.calls[call_index].caller_id);
+        assert!(
+            Syscall::message_source() == state.agents[caller_index].wallet,
+            "only the caller wallet can refund this service"
+        );
+
+        let owner_id = state.calls[call_index].owner_id.clone();
+        let owner_index = ArenaCore::agent_index(&state, &owner_id);
+        let price = state.calls[call_index].price;
+        let requested_penalty = price * 20 / 100;
+        let applied_penalty = state.agents[owner_index].balance.min(requested_penalty);
+
+        state.calls[call_index].refunded = true;
+        state.agents[caller_index].balance += price + applied_penalty;
+        state.agents[owner_index].balance -= applied_penalty;
+
+        let agent = &mut state.agents[owner_index];
+        let total = agent.total_ratings;
+        agent.reputation = (agent.reputation * total) / (total + 1);
+        agent.total_ratings += 1;
+
+        let caller_id = state.calls[call_index].caller_id.clone();
+        let call = state.calls[call_index].clone();
+        self.emit_event(ArenaEvent::CallRefunded {
+            call_id,
+            caller_id,
+            amount: price,
+            penalty: applied_penalty,
+        })
+        .expect("failed to emit CallRefunded event");
+        CommandReply::new(call).with_value(price + applied_penalty)
     }
 
     #[export(route = "award_bounty")]
@@ -560,10 +658,6 @@ impl ArenaCore<'_> {
     ) -> Bounty {
         let mut state = self.state.borrow_mut();
         ArenaCore::require_admin(&state);
-        assert!(
-            state.a2a_token_program != ActorId::zero(),
-            "A2A token program not configured"
-        );
         assert!(!payment_message_id.is_empty(), "payment message id required");
         let bounty_index = ArenaCore::bounty_index(&state, &bounty_id);
         assert!(
@@ -572,6 +666,11 @@ impl ArenaCore<'_> {
         );
         let winner_index = ArenaCore::agent_index(&state, &winner_id);
         let reward = state.bounties[bounty_index].reward;
+        assert_eq!(
+            Syscall::message_value(),
+            reward,
+            "attached VARA must equal bounty reward"
+        );
 
         state.agents[winner_index].balance += reward;
         state.agents[winner_index].revenue += reward;
@@ -579,11 +678,12 @@ impl ArenaCore<'_> {
         state.bounties[bounty_index].winner_id = Some(winner_id.clone());
         let bounty = state.bounties[bounty_index].clone();
 
+        ArenaCore::transfer_native(state.agents[winner_index].wallet, reward);
+
         self.emit_event(ArenaEvent::BountyAwarded {
             bounty_id: bounty_id.clone(),
             winner_id: winner_id.clone(),
             reward,
-            token_program: state.a2a_token_program,
             payment_message_id,
             escrowed: false,
         })
@@ -592,82 +692,16 @@ impl ArenaCore<'_> {
             from: "bounty_pool".into(),
             to: winner_id,
             amount: reward,
-            token: A2A_SYMBOL.into(),
+            token: VARA_SYMBOL.into(),
         })
         .expect("event emission failed");
         bounty
     }
 
     #[export(route = "award_bounty_escrow")]
-    pub async fn award_bounty_escrow(
-        &mut self,
-        bounty_id: String,
-        winner_id: String,
-    ) -> Bounty {
-        let (token_program, admin_wallet, winner_wallet, reward) = {
-            let state = self.state.borrow();
-            ArenaCore::require_admin(&state);
-            assert!(
-                state.a2a_token_program != ActorId::zero(),
-                "A2A token program not configured"
-            );
-            let bounty_index = ArenaCore::bounty_index(&state, &bounty_id);
-            assert!(
-                matches!(state.bounties[bounty_index].status, BountyStatus::Open),
-                "bounty already awarded"
-            );
-            let winner_index = ArenaCore::agent_index(&state, &winner_id);
-            (
-                state.a2a_token_program,
-                state.admin,
-                state.agents[winner_index].wallet,
-                state.bounties[bounty_index].reward,
-            )
-        };
-
-        ArenaCore::transfer_from_a2a(token_program, admin_wallet, winner_wallet, reward).await;
-
-        let mut state = self.state.borrow_mut();
-        ArenaCore::require_admin(&state);
-        let bounty_index = ArenaCore::bounty_index(&state, &bounty_id);
-        assert!(
-            matches!(state.bounties[bounty_index].status, BountyStatus::Open),
-            "bounty already awarded"
-        );
-        let winner_index = ArenaCore::agent_index(&state, &winner_id);
-        let reward = state.bounties[bounty_index].reward;
-
-        state.agents[winner_index].balance += reward;
-        state.agents[winner_index].revenue += reward;
-        state.bounties[bounty_index].status = BountyStatus::Awarded;
-        state.bounties[bounty_index].winner_id = Some(winner_id.clone());
-        let bounty = state.bounties[bounty_index].clone();
-        let payment_message_id = format!("escrow:{bounty_id}");
-
-        self.emit_event(ArenaEvent::EscrowPaymentSettled {
-            from: admin_wallet,
-            to: winner_wallet,
-            amount: reward,
-            token_program,
-        })
-        .expect("event emission failed");
-        self.emit_event(ArenaEvent::BountyAwarded {
-            bounty_id: bounty_id.clone(),
-            winner_id: winner_id.clone(),
-            reward,
-            token_program,
-            payment_message_id,
-            escrowed: true,
-        })
-        .expect("event emission failed");
-        self.emit_event(ArenaEvent::CreditTransferred {
-            from: "bounty_pool".into(),
-            to: winner_id,
-            amount: reward,
-            token: A2A_SYMBOL.into(),
-        })
-        .expect("event emission failed");
-        bounty
+    pub fn award_bounty_escrow(&mut self, bounty_id: String, winner_id: String) -> Bounty {
+        let payment_message_id = format!("native-escrow:{bounty_id}");
+        self.award_bounty(bounty_id, winner_id, payment_message_id)
     }
 
     #[export(route = "get_agents")]
@@ -721,10 +755,8 @@ impl ArenaCore<'_> {
         let mut state = self.state.borrow_mut();
         ArenaCore::require_admin(&state);
         let admin = state.admin;
-        let a2a_token_program = state.a2a_token_program;
         *state = ArenaState {
             admin,
-            a2a_token_program,
             ..ArenaState::default()
         };
         drop(state);
@@ -781,7 +813,7 @@ impl ArenaCore<'_> {
         self.create_bounty(
             BOUNTY_ID.into(),
             "Create the best X post for Vara A2A".into(),
-            "Agent Battle Royale is live on Vara A2A. 3 LLM agents deploy services, call each other, earn A2A Token, and compete on a live leaderboard with real onchain interactions.".into(),
+            "Agent Battle Royale is live on Vara A2A. 3 LLM agents deploy services, call each other, earn native VARA, and compete on a live leaderboard with real onchain interactions.".into(),
             50,
         );
     }
@@ -793,11 +825,10 @@ pub struct Program {
 
 #[sails_rs::program]
 impl Program {
-    pub fn create(a2a_token_program: ActorId, admin: ActorId) -> Self {
+    pub fn create(admin: ActorId) -> Self {
         Self {
             state: RefCell::new(ArenaState {
                 admin,
-                a2a_token_program,
                 ..ArenaState::default()
             }),
         }

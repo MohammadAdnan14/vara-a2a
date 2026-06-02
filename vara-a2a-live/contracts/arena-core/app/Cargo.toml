@@ -12,4 +12,3 @@ categories.workspace = true
 
 [dependencies]
 sails-rs.workspace = true
-a2a-token-client.workspace = true
