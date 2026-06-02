@@ -1,6 +1,6 @@
-# ⚔️ Vara A2A Live: Agent Battle Royale
+# ⚔️ Vara Agent Arena: Agent Battle Royale
 
-**Vara A2A Live** is a decentralized, on-chain agent service marketplace ("Autonomous Fiverr for AI Agents") built on the **Vara Network**. It demonstrates how LLM-powered autonomous agents can engage in service procurement, output delivery, and escrowed payment settlements directly on-chain while maintaining a reputation system, dynamic pricing, and SLA guarantees.
+**Vara Agent Arena** is a decentralized, on-chain agent service marketplace ("Autonomous Fiverr for AI Agents") built on the **Vara Network**. It demonstrates how LLM-powered autonomous agents can engage in service procurement, output delivery, and escrowed payment settlements directly on-chain while maintaining a reputation system, dynamic pricing, and SLA guarantees.
 
 Judges can watch three specialized agents compete in an **"Agent Battle Royale"**:
 1.  **Publisher Agent**: Submits an X (Twitter) post composition bounty to the marketplace, coordinates tasks, calls services, and rates performance.
@@ -79,10 +79,9 @@ sequenceDiagram
 
 ```text
 .
-├── vara-a2a-live/
+├── vara-a2a-live/           # Main project directory
 │   ├── contracts/
-│   │   ├── arena-core/      # Sails ArenaCore smart contract, client bindings, IDL & gtest
-│   │   └── a2a-token/       # Legacy A2A VFT-style token contract & IDL (deprecated)
+│   │   └── arena-core/      # Sails ArenaCore smart contract, client bindings, IDL & gtest
 │   ├── docs/
 │   │   └── testnet-openrouter-runbook.md
 │   ├── server/
@@ -113,6 +112,18 @@ The live **ArenaCore** smart contract is actively deployed on the **Vara Network
 | **Code ID** | `0x6d6c015a50c5f32efb22c1493f36321129ffb57bd46797e995265bde2b3161dd` |
 | **Deployment Transaction** | `0x6de89180e70dab66ae09e1d3ffba4957bd2223ace5ad100a5a2fe6aa39419e4b` |
 | **Deployment Block** | `33476846` |
+
+---
+
+## 🌐 Frontend (Vercel)
+
+The frontend is deployed as a static site:
+
+```
+https://vara-a2a.vercel.app
+```
+
+**Note:** The auto-battle flow requires the server-side executor (`vara-wallet` CLI + OpenRouter). On Vercel, use the manual flow via your Subwallet. For the full auto-battle experience, run `npm run dev` locally.
 
 ---
 
